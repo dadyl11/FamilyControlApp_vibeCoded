@@ -199,15 +199,50 @@ fun ParentConfigScreen(
 
                             Spacer(modifier = Modifier.height(8.dp))
 
-                            Text("Maksymalna pojedyncza sesja: ${sessionMinutes.toInt()} min", color = Color.White, fontSize = 13.sp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Maksymalna pojedyncza sesja: ${sessionMinutes.toInt()} min (krok: 1 min)",
+                                    color = Color.White,
+                                    fontSize = 13.sp
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val newVal = (sessionMinutes - 1f).coerceIn(1f, 180f)
+                                            sessionMinutes = newVal
+                                            onUpdatePolicy(policy.copy(sessionLimitMinutes = newVal.toInt()))
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                        modifier = Modifier.height(28.dp)
+                                    ) {
+                                        Text("-1 min", fontSize = 11.sp, color = Color.White)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            val newVal = (sessionMinutes + 1f).coerceIn(1f, 180f)
+                                            sessionMinutes = newVal
+                                            onUpdatePolicy(policy.copy(sessionLimitMinutes = newVal.toInt()))
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                        modifier = Modifier.height(28.dp)
+                                    ) {
+                                        Text("+1 min", fontSize = 11.sp, color = Color.White)
+                                    }
+                                }
+                            }
                             Slider(
                                 value = sessionMinutes,
-                                onValueChange = { sessionMinutes = it },
+                                onValueChange = {
+                                    sessionMinutes = kotlin.math.round(it)
+                                },
                                 onValueChangeFinished = {
                                     onUpdatePolicy(policy.copy(sessionLimitMinutes = sessionMinutes.toInt()))
                                 },
-                                valueRange = 10f..120f,
-                                steps = 10
+                                valueRange = 1f..120f
                             )
 
                             HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp), color = Color(0xFF334155))

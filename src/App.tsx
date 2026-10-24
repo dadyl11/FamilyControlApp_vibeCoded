@@ -752,17 +752,47 @@ export default function App() {
                           </div>
 
                           <div className="p-3.5 bg-slate-800/60 rounded-xl border border-slate-700/60">
-                            <label className="text-xs font-semibold text-slate-300 block mb-1">
-                              Maksymalna pojedyncza sesja
-                            </label>
+                            <div className="flex items-center justify-between mb-1">
+                              <label className="text-xs font-semibold text-slate-300">
+                                Maksymalna pojedyncza sesja
+                              </label>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPolicy({
+                                      ...policy,
+                                      sessionLimitMinutes: Math.max(1, policy.sessionLimitMinutes - 1),
+                                    })
+                                  }
+                                  className="px-2 py-0.5 text-xs bg-slate-700 hover:bg-slate-600 rounded text-slate-200 transition-colors"
+                                  title="Zmniejsz o 1 minutę"
+                                >
+                                  -1 min
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPolicy({
+                                      ...policy,
+                                      sessionLimitMinutes: Math.min(180, policy.sessionLimitMinutes + 1),
+                                    })
+                                  }
+                                  className="px-2 py-0.5 text-xs bg-slate-700 hover:bg-slate-600 rounded text-slate-200 transition-colors"
+                                  title="Zwiększ o 1 minutę"
+                                >
+                                  +1 min
+                                </button>
+                              </div>
+                            </div>
                             <div className="flex items-center justify-between text-sm font-mono text-sky-400 mb-2">
-                              <span>{policy.sessionLimitMinutes} minut</span>
+                              <span>{policy.sessionLimitMinutes} minut (krok: 1 min)</span>
                             </div>
                             <input
                               type="range"
-                              min="10"
+                              min="1"
                               max="120"
-                              step="5"
+                              step="1"
                               value={policy.sessionLimitMinutes}
                               onChange={(e) =>
                                 setPolicy({ ...policy, sessionLimitMinutes: Number(e.target.value) })
