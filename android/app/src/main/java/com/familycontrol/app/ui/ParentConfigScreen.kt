@@ -36,11 +36,15 @@ fun ParentConfigScreen(
     onReturnToKidsMode: () -> Unit,
     onExitToAndroidSystemHome: () -> Unit,
     onRequestSetDefaultLauncher: () -> Unit = {},
-    onRequestOverlayPermission: () -> Unit = {}
+    onRequestOverlayPermission: () -> Unit = {},
+    onLaunchOtherHomeDirectly: () -> Unit = onExitToAndroidSystemHome,
+    onTestVoiceMessage: (String) -> Unit = {}
 ) {
     var weekdayMinutes by remember(policy) { mutableFloatStateOf(policy.dailyLimitMinutesWeekday.toFloat()) }
     var weekendMinutes by remember(policy) { mutableFloatStateOf(policy.dailyLimitMinutesWeekend.toFloat()) }
     var sessionMinutes by remember(policy) { mutableFloatStateOf(policy.sessionLimitMinutes.toFloat()) }
+    var warningVoiceMessage by remember(policy.voiceWarningMessage) { mutableStateOf(policy.voiceWarningMessage) }
+    var expiredVoiceMessage by remember(policy.voiceExpiredMessage) { mutableStateOf(policy.voiceExpiredMessage) }
 
     var selectedTab by remember { mutableIntStateOf(initialTab) } // 0: Limity, 1: Aplikacje, 2: Audyt
     var appSearchQuery by remember { mutableStateOf("") }
@@ -89,11 +93,11 @@ fun ParentConfigScreen(
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.ExitToApp,
-                            contentDescription = "Wyjdź",
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Zmień Pulpit",
                             modifier = Modifier.size(15.dp).padding(end = 4.dp)
                         )
-                        Text("Pulpit", fontSize = 12.sp)
+                        Text("Zmień Pulpit", fontSize = 12.sp)
                     }
                 }
             }
@@ -247,6 +251,150 @@ fun ParentConfigScreen(
 
                             HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp), color = Color(0xFF334155))
 
+                            // Sekcja konfiguracji komunikatów głosowych (TTS)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.VolumeUp,
+                                    contentDescription = null,
+                                    tint = Color(0xFF38BDF8),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Komunikaty głosowe dla dziecka (TTS)",
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Własny tekst odczytywany na głos przez lektora telefonu.",
+                                color = Color(0xFF94A3B8),
+                                fontSize = 11.sp
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // 1. Ostrzeżenie na 3 minuty przed końcem
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text(
+                                        text = "1. Ostrzeżenie 3 minuty przed końcem gry:",
+                                        color = Color(0xFFFDBA74),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    OutlinedTextField(
+                                        value = warningVoiceMessage,
+                                        onValueChange = {
+                                            warningVoiceMessage = it
+                                            onUpdatePolicy(policy.copy(voiceWarningMessage = it))
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, color = Color.White),
+                                        maxLines = 3,
+                                        placeholder = { Text("Wpisz komunikat ostrzegawczy...", fontSize = 12.sp, color = Color(0xFF64748B)) }
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        TextButton(
+                                            onClick = {
+                                                val defaultMsg = "Uwaga! Za trzy minuty koniec gry. Dokończ poziom i zapisz stan."
+                                                warningVoiceMessage = defaultMsg
+                                                onUpdatePolicy(policy.copy(voiceWarningMessage = defaultMsg))
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                                        ) {
+                                            Text("Przywróć domyślny", fontSize = 11.sp, color = Color(0xFF94A3B8))
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onTestVoiceMessage(warningVoiceMessage) },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                            modifier = Modifier.height(28.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.PlayArrow,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Odsłuchaj test", fontSize = 11.sp, color = Color(0xFF38BDF8))
+                                        }
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // 2. Blokada po wyczerpaniu czasu
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text(
+                                        text = "2. Komunikat po wyczerpaniu czasu (blokada):",
+                                        color = Color(0xFFFCA5A5),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    OutlinedTextField(
+                                        value = expiredVoiceMessage,
+                                        onValueChange = {
+                                            expiredVoiceMessage = it
+                                            onUpdatePolicy(policy.copy(voiceExpiredMessage = it))
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, color = Color.White),
+                                        maxLines = 3,
+                                        placeholder = { Text("Wpisz komunikat blokady...", fontSize = 12.sp, color = Color(0xFF64748B)) }
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        TextButton(
+                                            onClick = {
+                                                val defaultMsg = "Koniec czasu na gry! Limit na dziś dobiegł końca."
+                                                expiredVoiceMessage = defaultMsg
+                                                onUpdatePolicy(policy.copy(voiceExpiredMessage = defaultMsg))
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                                        ) {
+                                            Text("Przywróć domyślny", fontSize = 11.sp, color = Color(0xFF94A3B8))
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onTestVoiceMessage(expiredVoiceMessage) },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                            modifier = Modifier.height(28.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.PlayArrow,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Odsłuchaj test", fontSize = 11.sp, color = Color(0xFF38BDF8))
+                                        }
+                                    }
+                                }
+                            }
+
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp), color = Color(0xFF334155))
+
                             // Sekcja zabezpieczenia klawisza HOME
                             Text(
                                 text = "Zabezpieczenie przycisku 'Home' / Menu",
@@ -284,12 +432,43 @@ fun ParentConfigScreen(
                                             color = Color(0xFFA7F3D0),
                                             fontSize = 11.sp
                                         )
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        OutlinedButton(
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        Button(
                                             onClick = onExitToAndroidSystemHome,
+                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF047857)),
+                                            shape = RoundedCornerShape(8.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Settings,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "Przełącz na zwykły pulpit Androida (Otwórz Ustawienia)",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = "ℹ️ Otwiera ustawienia aplikacji domyślnych, aby przycisk Home przestał wracać do aplikacji.",
+                                            color = Color(0xFFA7F3D0),
+                                            fontSize = 10.sp
+                                        )
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        OutlinedButton(
+                                            onClick = onLaunchOtherHomeDirectly,
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                                         ) {
-                                            Text("Przełącz na zwykły pulpit Androida", fontSize = 11.sp)
+                                            Icon(
+                                                imageVector = Icons.Default.ExitToApp,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Tylko jednorazowe wyjście (bez zmiany ustawień)", fontSize = 10.sp)
                                         }
                                     }
                                 }

@@ -34,6 +34,7 @@ fun KidsHomeScreen(
     sessionState: SessionState,
     allowedApps: List<AllowedApp>,
     isDefaultLauncher: Boolean = true,
+    customWarningMessage: String? = null,
     onAppClick: (AllowedApp) -> Unit,
     onRequestParentMode: () -> Unit,
     onRequestAddApp: () -> Unit,
@@ -243,7 +244,7 @@ fun KidsHomeScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Dokończ zadanie i zapisz stan gry. Po upływie czasu ekran zostanie zablokowany.",
+                            text = customWarningMessage?.ifBlank { null } ?: "Dokończ zadanie i zapisz stan gry. Po upływie czasu ekran zostanie zablokowany.",
                             color = Color(0xFFFED7AA),
                             fontSize = 11.sp
                         )

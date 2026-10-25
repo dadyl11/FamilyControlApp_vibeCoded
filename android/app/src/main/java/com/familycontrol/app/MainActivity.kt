@@ -112,6 +112,7 @@ class MainActivity : ComponentActivity() {
                             sessionState = currentEngineState,
                             allowedApps = allowedApps,
                             isDefaultLauncher = isDefaultHome,
+                            customWarningMessage = policy.voiceWarningMessage,
                             onAppClick = { app -> launchChildApp(app) },
                             onRequestParentMode = {
                                 parentInitialTab = 0
@@ -177,6 +178,12 @@ class MainActivity : ComponentActivity() {
                             },
                             onRequestOverlayPermission = {
                                 requestOverlayPermission()
+                            },
+                            onLaunchOtherHomeDirectly = {
+                                launchOtherHomeDirectly()
+                            },
+                            onTestVoiceMessage = { text ->
+                                SessionMonitorService.testSpeak(this@MainActivity, text)
                             }
                         )
                     }
@@ -328,6 +335,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun exitToDefaultAndroidHome() {
+        // Zgodnie z oczekiwaniem rodzica: otwiera Ustawienia ekranu głównego (ACTION_HOME_SETTINGS / Default Apps),
+        // aby można było wybrać standardowy pulpit telefonu i kliknięcie 'Home' nie wracało do aplikacji.
+        openHomeSettingsDirectly(
+            toastMessage = "Wybierz standardowy pulpit telefonu (np. ekran główny / One UI), aby przycisk Home przestał wracać do aplikacji."
+        )
+    }
+
+    private fun launchOtherHomeDirectly() {
         try {
             val homeIntent = Intent(Intent.ACTION_MAIN).apply {
                 addCategory(Intent.CATEGORY_HOME)
@@ -347,10 +362,10 @@ class MainActivity : ComponentActivity() {
                 }
                 startActivity(targetIntent)
             } else {
-                openHomeSettingsDirectly()
+                exitToDefaultAndroidHome()
             }
         } catch (e: Exception) {
-            openHomeSettingsDirectly()
+            exitToDefaultAndroidHome()
         }
     }
 
@@ -403,10 +418,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestSetDefaultLauncher() {
-        openHomeSettingsDirectly()
+        openHomeSettingsDirectly(
+            toastMessage = "Wybierz 'Family Control' jako domyślną aplikację ekranu głównego, aby włączyć blokadę klawisza Home."
+        )
     }
 
-    private fun openHomeSettingsDirectly() {
+    private fun openHomeSettingsDirectly(toastMessage: String? = null) {
         var launched = false
 
         // Krok 1: Bezpośrednie otwarcie systemowego ekranu wyboru launchera (ACTION_HOME_SETTINGS)
@@ -459,10 +476,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        Toast.makeText(
-            this,
-            "Wybierz 'Family Control' jako domyślną aplikację ekranu głównego",
-            Toast.LENGTH_LONG
-        ).show()
+        val message = toastMessage ?: "Wybierz domyślną aplikację ekranu głównego w systemie Android"
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 }

@@ -56,6 +56,8 @@ export interface ChildPolicy {
   dailyLimitMinutesWeekend: number;
   sessionLimitMinutes: number;
   warningThresholdMinutes: number;
+  voiceWarningMessage: string;
+  voiceExpiredMessage: string;
 }
 
 export interface TamperLogEntry {
@@ -185,7 +187,9 @@ const INITIAL_POLICY: ChildPolicy = {
   dailyLimitMinutesWeekday: 45,
   dailyLimitMinutesWeekend: 90,
   sessionLimitMinutes: 20,
-  warningThresholdMinutes: 5,
+  warningThresholdMinutes: 3,
+  voiceWarningMessage: 'Uwaga! Za trzy minuty koniec gry. Dokończ poziom i zapisz stan gry.',
+  voiceExpiredMessage: 'Koniec czasu na gry! Ekran został zablokowany.',
 };
 
 export default function App() {
@@ -317,8 +321,8 @@ export default function App() {
     if (remainingSeconds <= 180 && remainingSeconds > 0 && !hasSpokenWarningRef.current) {
       hasSpokenWarningRef.current = true;
       setShowThreeMinWarningModal(true);
-      speakWarningVoice("Uwaga! Za trzy minuty koniec gry. Dokończ poziom i zapisz stan gry.");
-      addLog('VOICE_WARNING_3MIN', 'Wyemitowano komunikat głosowy TTS oraz popup: Za 3 minuty koniec gry!', 'warning');
+      speakWarningVoice(policy.voiceWarningMessage || "Uwaga! Za trzy minuty koniec gry. Dokończ poziom i zapisz stan gry.");
+      addLog('VOICE_WARNING_3MIN', `Wyemitowano komunikat głosowy TTS: "${policy.voiceWarningMessage}"`, 'warning');
     } else if (remainingSeconds > 180) {
       hasSpokenWarningRef.current = false;
     }
@@ -329,7 +333,7 @@ export default function App() {
         setActiveApp(null);
         setBlockedAppAttempt(null);
         setShowThreeMinWarningModal(false);
-        speakWarningVoice("Koniec czasu na gry! Ekran został zablokowany.");
+        speakWarningVoice(policy.voiceExpiredMessage || "Koniec czasu na gry! Ekran został zablokowany.");
         addLog('TIME_EXPIRED', 'Limit czasu wyczerpany! Zablokowano dostęp, powrót do blokady.', 'alert');
       }
     } else if (remainingSeconds <= warnThreshold) {
@@ -449,10 +453,10 @@ export default function App() {
     setConsumedSecondsToday(Math.max(0, targetConsumed));
     setShowThreeMinWarningModal(true);
     hasSpokenWarningRef.current = true;
-    speakWarningVoice("Uwaga! Za trzy minuty koniec gry. Dokończ poziom i zapisz stan.");
+    speakWarningVoice(policy.voiceWarningMessage || "Uwaga! Za trzy minuty koniec gry. Dokończ poziom i zapisz stan.");
     addLog(
       'TEST_3MIN_WARNING',
-      'Test ostrzeżenia 3 min: wyemitowano komunikat głosowy TTS w języku polskim oraz wyskakujący modal informacyjny.',
+      `Test ostrzeżenia 3 min: odtworzono komunikat głosowy TTS: "${policy.voiceWarningMessage}" oraz wyskakujący modal.`,
       'warning'
     );
   };
@@ -799,6 +803,101 @@ export default function App() {
                               }
                               className="w-full accent-sky-500 cursor-pointer"
                             />
+                          </div>
+                        </div>
+
+                        {/* Konfiguracja komunikatów głosowych (TTS) */}
+                        <div className="p-4 bg-slate-800/80 rounded-xl border border-sky-500/30 space-y-3">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <Volume2 className="w-4 h-4 text-sky-400" />
+                              <h3 className="text-xs font-bold uppercase tracking-wider text-sky-400">
+                                Komunikaty Głosowe dla Dziecka (Syntezator TTS)
+                              </h3>
+                            </div>
+                            <span className="text-[10px] text-slate-400">Język: Polski (pl-PL)</span>
+                          </div>
+                          <p className="text-[11px] text-slate-300">
+                            Wpisz własną treść komunikatów, które lektor odczyta na głos dziecku podczas gry.
+                          </p>
+
+                          <div className="space-y-3 pt-1">
+                            <div className="p-3 bg-slate-900/70 rounded-lg border border-slate-700/60">
+                              <div className="flex items-center justify-between mb-1.5">
+                                <label className="text-xs font-semibold text-amber-300">
+                                  1. Ostrzeżenie 3 minuty przed końcem sesji:
+                                </label>
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPolicy({
+                                        ...policy,
+                                        voiceWarningMessage:
+                                          'Uwaga! Za trzy minuty koniec gry. Dokończ poziom i zapisz stan gry.',
+                                      })
+                                    }
+                                    className="text-[10px] text-slate-400 hover:text-slate-200 underline"
+                                  >
+                                    Domyślny
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => speakWarningVoice(policy.voiceWarningMessage)}
+                                    className="px-2 py-0.5 text-[10px] bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 rounded border border-sky-500/30 flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Volume2 className="w-3 h-3" /> Testuj
+                                  </button>
+                                </div>
+                              </div>
+                              <input
+                                type="text"
+                                value={policy.voiceWarningMessage}
+                                onChange={(e) =>
+                                  setPolicy({ ...policy, voiceWarningMessage: e.target.value })
+                                }
+                                placeholder="Wpisz treść ostrzeżenia..."
+                                className="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-sky-500"
+                              />
+                            </div>
+
+                            <div className="p-3 bg-slate-900/70 rounded-lg border border-slate-700/60">
+                              <div className="flex items-center justify-between mb-1.5">
+                                <label className="text-xs font-semibold text-rose-300">
+                                  2. Komunikat po wyczerpaniu limitu (blokada):
+                                </label>
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPolicy({
+                                        ...policy,
+                                        voiceExpiredMessage: 'Koniec czasu na gry! Ekran został zablokowany.',
+                                      })
+                                    }
+                                    className="text-[10px] text-slate-400 hover:text-slate-200 underline"
+                                  >
+                                    Domyślny
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => speakWarningVoice(policy.voiceExpiredMessage)}
+                                    className="px-2 py-0.5 text-[10px] bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 rounded border border-rose-500/30 flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Volume2 className="w-3 h-3" /> Testuj
+                                  </button>
+                                </div>
+                              </div>
+                              <input
+                                type="text"
+                                value={policy.voiceExpiredMessage}
+                                onChange={(e) =>
+                                  setPolicy({ ...policy, voiceExpiredMessage: e.target.value })
+                                }
+                                placeholder="Wpisz treść blokady..."
+                                className="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-rose-500"
+                              />
+                            </div>
                           </div>
                         </div>
 
@@ -1742,13 +1841,13 @@ export default function App() {
               KOMUNIKAT GŁOSOWY & POPUP
             </span>
             <h3 className="text-xl font-bold text-white mt-3 mb-2">Za 3 minuty koniec gry!</h3>
-            <p className="text-slate-300 text-sm mb-5 leading-relaxed">
-              Zbliża się koniec Twojego limitu na dziś. Dokończ zadanie i zapisz stan gry, zanim ekran zostanie zablokowany.
+            <p className="text-amber-200 text-sm mb-4 leading-relaxed font-medium italic bg-amber-950/30 p-2.5 rounded-xl border border-amber-500/30">
+              &ldquo;{policy.voiceWarningMessage}&rdquo;
             </p>
             <div className="flex flex-col gap-2.5">
               <button
                 onClick={() => {
-                  speakWarningVoice("Uwaga! Za trzy minuty koniec gry. Dokończ poziom i zapisz stan.");
+                  speakWarningVoice(policy.voiceWarningMessage);
                 }}
                 className="w-full py-2.5 px-4 bg-slate-800 hover:bg-slate-700 text-amber-300 font-medium rounded-xl text-xs flex items-center justify-center gap-2 border border-slate-700 transition-colors"
               >

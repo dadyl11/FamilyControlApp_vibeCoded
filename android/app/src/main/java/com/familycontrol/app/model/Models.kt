@@ -32,6 +32,8 @@ data class ChildPolicy(
     val dailyLimitMinutesWeekend: Int = 120,
     val sessionLimitMinutes: Int = 30,
     val warningThresholdMinutes: Int = 3,
+    val voiceWarningMessage: String = "Uwaga! Za trzy minuty koniec gry. Dokończ poziom i zapisz stan.",
+    val voiceExpiredMessage: String = "Koniec czasu na gry! Limit na dziś dobiegł końca.",
     val allowedPackages: Set<String> = setOf(
         "com.google.android.apps.youtube.kids",
         "org.scratchjr.android",

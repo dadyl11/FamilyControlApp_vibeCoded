@@ -46,6 +46,8 @@ class SessionMonitorService : Service(), TextToSpeech.OnInitListener {
         const val WARNING_NOTIFICATION_ID = 1002
         const val ACTION_START = "ACTION_START"
         const val ACTION_STOP = "ACTION_STOP"
+        const val ACTION_TEST_SPEAK = "ACTION_TEST_SPEAK"
+        const val EXTRA_TEST_SPEAK_TEXT = "EXTRA_TEST_SPEAK_TEXT"
 
         fun start(context: Context) {
             val intent = Intent(context, SessionMonitorService::class.java).apply {
@@ -63,6 +65,18 @@ class SessionMonitorService : Service(), TextToSpeech.OnInitListener {
                 action = ACTION_STOP
             }
             context.stopService(intent)
+        }
+
+        fun testSpeak(context: Context, text: String) {
+            val intent = Intent(context, SessionMonitorService::class.java).apply {
+                action = ACTION_TEST_SPEAK
+                putExtra(EXTRA_TEST_SPEAK_TEXT, text)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
         }
     }
 
@@ -104,6 +118,14 @@ class SessionMonitorService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_TEST_SPEAK) {
+            val textToSpeak = intent.getStringExtra(EXTRA_TEST_SPEAK_TEXT) ?: ""
+            if (textToSpeak.isNotBlank()) {
+                speakVoiceAlert(textToSpeak)
+            }
+            return Service.START_STICKY
+        }
+
         if (intent?.action == ACTION_STOP) {
             timerJob?.cancel()
             stopForeground(Service.STOP_FOREGROUND_REMOVE)
@@ -177,8 +199,13 @@ class SessionMonitorService : Service(), TextToSpeech.OnInitListener {
      * Wygłoszenie komunikatu głosowego oraz wyświetlenie baneru i popupu 3 minuty przed końcem.
      */
     private fun triggerThreeMinuteWarning() {
+        val policy = SessionManager.repository.policyFlow.value
+        val warningVoice = policy.voiceWarningMessage.ifBlank {
+            "Uwaga! Za trzy minuty koniec gry. Dokończ poziom i zapisz stan."
+        }
+
         // 1. Komunikat głosowy przez syntezator mowy w języku polskim
-        speakVoiceAlert("Uwaga! Za trzy minuty koniec gry. Dokończ poziom i zapisz stan.")
+        speakVoiceAlert(warningVoice)
 
         // 2. Wibracja ostrzegawcza (podwójny impuls)
         vibrateWarning()
@@ -187,7 +214,7 @@ class SessionMonitorService : Service(), TextToSpeech.OnInitListener {
         Handler(Looper.getMainLooper()).post {
             Toast.makeText(
                 applicationContext,
-                "⚠️ UWAGA: Za 3 minuty koniec gry! Dokończ zadanie i zapisz stan gry.",
+                "⚠️ UWAGA: $warningVoice",
                 Toast.LENGTH_LONG
             ).show()
         }
@@ -195,7 +222,7 @@ class SessionMonitorService : Service(), TextToSpeech.OnInitListener {
         // 4. Baner powiadomienia typu Heads-up (opada na ekran gry)
         try {
             val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val warningNotification = buildWarningBannerNotification()
+            val warningNotification = buildWarningBannerNotification(warningVoice)
             notificationManager.notify(WARNING_NOTIFICATION_ID, warningNotification)
         } catch (e: Exception) {
             e.printStackTrace()
@@ -248,7 +275,11 @@ class SessionMonitorService : Service(), TextToSpeech.OnInitListener {
         if (!hasTriggeredLockoutAlert) {
             hasTriggeredLockoutAlert = true
             vibrateAlert()
-            speakVoiceAlert("Koniec czasu na gry! Limit na dziś dobiegł końca.")
+            val policy = SessionManager.repository.policyFlow.value
+            val expiredVoice = policy.voiceExpiredMessage.ifBlank {
+                "Koniec czasu na gry! Limit na dziś dobiegł końca."
+            }
+            speakVoiceAlert(expiredVoice)
         }
 
         // Jeśli MainActivity nie znajduje się na pierwszym planie (np. dziecko jest w grze lub próbuje wrócić do gry)
@@ -371,7 +402,7 @@ class SessionMonitorService : Service(), TextToSpeech.OnInitListener {
             .build()
     }
 
-    private fun buildWarningBannerNotification(): Notification {
+    private fun buildWarningBannerNotification(customText: String? = null): Notification {
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
@@ -382,9 +413,12 @@ class SessionMonitorService : Service(), TextToSpeech.OnInitListener {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val displayText = customText ?: SessionManager.repository.policyFlow.value.voiceWarningMessage
+
         return NotificationCompat.Builder(this, WARNING_CHANNEL_ID)
             .setContentTitle("⚠️ Za 3 minuty koniec gry!")
-            .setContentText("Dokończ poziom i zapisz stan gry. Zostały 3 minuty.")
+            .setContentText(displayText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(displayText))
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentIntent(openPendingIntent)
             .setAutoCancel(true)
