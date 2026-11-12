@@ -171,11 +171,14 @@ class SessionMonitorService : Service(), TextToSpeech.OnInitListener {
                     val newState = SessionManager.tick()
                     val remaining = SessionManager.remainingSeconds.value
 
-                    // Sprawdzenie progu 3 minut (180 sekund)
-                    if (remaining in 1L..180L && !hasTriggeredThreeMinuteWarning) {
+                    val policy = SessionManager.repository.policyFlow.value
+                    val warningThresholdSec = (policy.warningThresholdMinutes * 60L).coerceAtLeast(30L)
+
+                    // Sprawdzenie konfigurowalnego progu ostrzeżenia (np. 1, 2, 3, 5 minut)
+                    if (remaining in 1L..warningThresholdSec && !hasTriggeredThreeMinuteWarning) {
                         hasTriggeredThreeMinuteWarning = true
-                        triggerThreeMinuteWarning()
-                    } else if (remaining > 180L) {
+                        triggerWarningAlert(policy.warningThresholdMinutes)
+                    } else if (remaining > warningThresholdSec) {
                         hasTriggeredThreeMinuteWarning = false
                     }
 
@@ -196,12 +199,12 @@ class SessionMonitorService : Service(), TextToSpeech.OnInitListener {
     }
 
     /**
-     * Wygłoszenie komunikatu głosowego oraz wyświetlenie baneru i popupu 3 minuty przed końcem.
+     * Wygłoszenie komunikatu głosowego oraz wyświetlenie baneru i popupu przed końcem limitu.
      */
-    private fun triggerThreeMinuteWarning() {
+    private fun triggerWarningAlert(thresholdMinutes: Int) {
         val policy = SessionManager.repository.policyFlow.value
         val warningVoice = policy.voiceWarningMessage.ifBlank {
-            "Uwaga! Za trzy minuty koniec gry. Dokończ poziom i zapisz stan."
+            "Uwaga! Za $thresholdMinutes minuty koniec gry. Dokończ poziom i zapisz stan."
         }
 
         // 1. Komunikat głosowy przez syntezator mowy w języku polskim
@@ -222,7 +225,7 @@ class SessionMonitorService : Service(), TextToSpeech.OnInitListener {
         // 4. Baner powiadomienia typu Heads-up (opada na ekran gry)
         try {
             val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val warningNotification = buildWarningBannerNotification(warningVoice)
+            val warningNotification = buildWarningBannerNotification(warningVoice, thresholdMinutes)
             notificationManager.notify(WARNING_NOTIFICATION_ID, warningNotification)
         } catch (e: Exception) {
             e.printStackTrace()
@@ -402,7 +405,7 @@ class SessionMonitorService : Service(), TextToSpeech.OnInitListener {
             .build()
     }
 
-    private fun buildWarningBannerNotification(customText: String? = null): Notification {
+    private fun buildWarningBannerNotification(customText: String? = null, thresholdMinutes: Int = 3): Notification {
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
@@ -416,7 +419,7 @@ class SessionMonitorService : Service(), TextToSpeech.OnInitListener {
         val displayText = customText ?: SessionManager.repository.policyFlow.value.voiceWarningMessage
 
         return NotificationCompat.Builder(this, WARNING_CHANNEL_ID)
-            .setContentTitle("⚠️ Za 3 minuty koniec gry!")
+            .setContentTitle("⚠️ Za $thresholdMinutes min koniec gry!")
             .setContentText(displayText)
             .setStyle(NotificationCompat.BigTextStyle().bigText(displayText))
             .setSmallIcon(android.R.drawable.ic_dialog_alert)

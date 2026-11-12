@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
             val auditEvents by SessionManager.repository.auditEventsFlow.collectAsState()
             val currentEngineState by SessionManager.currentState.collectAsState()
             val remainingSec by SessionManager.remainingSeconds.collectAsState()
+            val appUsageToday by SessionManager.appUsageToday.collectAsState()
 
             var showPinDialog by remember { mutableStateOf(false) }
             var pinErrorMessage by remember { mutableStateOf<String?>(null) }
@@ -144,6 +145,7 @@ class MainActivity : ComponentActivity() {
                             allowedApps = allowedApps,
                             auditEvents = auditEvents,
                             consumedSecondsToday = SessionManager.getConsumedSecondsToday(),
+                            appUsageToday = appUsageToday,
                             initialTab = parentInitialTab,
                             isDefaultLauncher = isDefaultHome,
                             isOverlayGranted = isOverlayGranted,
@@ -158,6 +160,15 @@ class MainActivity : ComponentActivity() {
                                     SessionManager.repository.logAuditEvent(
                                         "APP_TOGGLE",
                                         "Zmieniono uprawnienie dla $pkg: $isAllowed"
+                                    )
+                                }
+                            },
+                            onAddCustomApp = { newApp ->
+                                lifecycleScope.launch {
+                                    SessionManager.repository.addCustomApp(newApp)
+                                    SessionManager.repository.logAuditEvent(
+                                        "APP_ADDED",
+                                        "Rodzic dodał aplikację: ${newApp.displayName} (${newApp.packageName})"
                                     )
                                 }
                             },
@@ -219,6 +230,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         SessionManager.isActivityResumed = true
+        // Dziecko wróciło do pulpitu launchera Family Control
+        SessionManager.setActiveAppPackage(null)
 
         // Jeśli czas wygasł, wymuś podtrzymanie ekranu w celu zaprezentowania blokady
         if (SessionManager.currentState.value == SessionState.TIME_EXPIRED) {
@@ -328,6 +341,14 @@ class MainActivity : ComponentActivity() {
 
         val launchIntent = packageManager.getLaunchIntentForPackage(app.packageName)
         if (launchIntent != null) {
+            // Ustawienie aktywnego pakietu do zliczania czasu dla tej konkretnej aplikacji
+            SessionManager.setActiveAppPackage(app.packageName)
+            lifecycleScope.launch {
+                SessionManager.repository.logAuditEvent(
+                    "APP_LAUNCH",
+                    "Dziecko uruchomiło grę/aplikację: ${app.displayName}"
+                )
+            }
             startActivity(launchIntent)
         } else {
             Toast.makeText(this, "Aplikacja '${app.displayName}' nie jest zainstalowana na tym urządzeniu", Toast.LENGTH_SHORT).show()

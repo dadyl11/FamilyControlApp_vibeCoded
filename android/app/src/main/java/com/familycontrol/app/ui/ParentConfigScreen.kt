@@ -27,11 +27,13 @@ fun ParentConfigScreen(
     allowedApps: List<AllowedApp>,
     auditEvents: List<AuditEvent>,
     consumedSecondsToday: Long,
+    appUsageToday: Map<String, Long> = emptyMap(),
     initialTab: Int = 0,
     isDefaultLauncher: Boolean = true,
     isOverlayGranted: Boolean = true,
     onUpdatePolicy: (ChildPolicy) -> Unit,
     onToggleApp: (String, Boolean) -> Unit,
+    onAddCustomApp: (AllowedApp) -> Unit = {},
     onGrantBonusMinutes: (Int) -> Unit,
     onReturnToKidsMode: () -> Unit,
     onExitToAndroidSystemHome: () -> Unit,
@@ -43,11 +45,16 @@ fun ParentConfigScreen(
     var weekdayMinutes by remember(policy) { mutableFloatStateOf(policy.dailyLimitMinutesWeekday.toFloat()) }
     var weekendMinutes by remember(policy) { mutableFloatStateOf(policy.dailyLimitMinutesWeekend.toFloat()) }
     var sessionMinutes by remember(policy) { mutableFloatStateOf(policy.sessionLimitMinutes.toFloat()) }
+    var warningMinutes by remember(policy.warningThresholdMinutes) { mutableFloatStateOf(policy.warningThresholdMinutes.toFloat()) }
     var warningVoiceMessage by remember(policy.voiceWarningMessage) { mutableStateOf(policy.voiceWarningMessage) }
     var expiredVoiceMessage by remember(policy.voiceExpiredMessage) { mutableStateOf(policy.voiceExpiredMessage) }
 
     var selectedTab by remember { mutableIntStateOf(initialTab) } // 0: Limity, 1: Aplikacje, 2: Audyt
     var appSearchQuery by remember { mutableStateOf("") }
+    var showAddAppDialog by remember { mutableStateOf(false) }
+    var newAppName by remember { mutableStateOf("") }
+    var newAppPackage by remember { mutableStateOf("") }
+    var newAppCategory by remember { mutableStateOf("Gra") }
 
     val activeCount = allowedApps.count { it.isEnabled }
 
@@ -131,7 +138,7 @@ fun ParentConfigScreen(
             Tab(
                 selected = selectedTab == 2,
                 onClick = { selectedTab = 2 },
-                text = { Text("Audyt", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                text = { Text("Historia & Audyt", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
             )
         }
 
@@ -147,37 +154,87 @@ fun ParentConfigScreen(
                 ) {
                     LazyColumn(modifier = Modifier.padding(16.dp)) {
                         item {
+                            val totalMins = consumedSecondsToday / 60
+                            val totalSecRem = consumedSecondsToday % 60
                             Text(
-                                text = "Dzisiejsze zużycie czasu: ${(consumedSecondsToday / 60)} min",
+                                text = "Dzisiejsze zużycie czasu: ${totalMins} min ${totalSecRem} s",
                                 color = Color(0xFF38BDF8),
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
 
+                            // Informacja o przyznanej dzisiaj premii
+                            val bonusMins = policy.bonusMinutesToday
+                            if (bonusMins > 0) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color(0xFF065F46).copy(alpha = 0.5f),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.4f)),
+                                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.AddCircle,
+                                            contentDescription = null,
+                                            tint = Color(0xFF34D399),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Przyznano dzisiaj premię: +$bonusMins min do limitu dziennego",
+                                            color = Color(0xFF6EE7B7),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+
+                            val topUsed = allowedApps.mapNotNull { app ->
+                                val sec = appUsageToday[app.packageName] ?: 0L
+                                if (sec > 0L) app.displayName to sec else null
+                            }.sortedByDescending { it.second }.take(3)
+
+                            if (topUsed.isNotEmpty()) {
+                                Text(
+                                    text = "Najwięcej czasu dziś: " + topUsed.joinToString(", ") { "${it.first} (${it.second / 60}m)" },
+                                    color = Color(0xFF94A3B8),
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                            }
+
                             Spacer(modifier = Modifier.height(12.dp))
 
-                            Text("Szybkie przedłużenie czasu:", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text("Szybkie przedłużenie czasu (zwiększa limit dzienny):", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.padding(top = 8.dp)
                             ) {
-                                OutlinedButton(
+                                Button(
                                     onClick = { onGrantBonusMinutes(15) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669)),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                                ) { Text("+15 min", fontSize = 12.sp) }
-                                OutlinedButton(
+                                ) { Text("+15 min", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                                Button(
                                     onClick = { onGrantBonusMinutes(30) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669)),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                                ) { Text("+30 min", fontSize = 12.sp) }
-                                OutlinedButton(
+                                ) { Text("+30 min", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                                Button(
                                     onClick = { onGrantBonusMinutes(60) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669)),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                                ) { Text("+1h", fontSize = 12.sp) }
+                                ) { Text("+1h", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                             }
 
                             HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp), color = Color(0xFF334155))
 
-                            Text("Limit dzienny pon-pt: ${weekdayMinutes.toInt()} min", color = Color.White, fontSize = 13.sp)
+                            val weekdayTotal = weekdayMinutes.toInt() + bonusMins
+                            Text("Limit dzienny pon-pt: ${weekdayMinutes.toInt()} min ${if (bonusMins > 0) "(+$bonusMins min premii = $weekdayTotal min)" else ""}", color = Color.White, fontSize = 13.sp)
                             Slider(
                                 value = weekdayMinutes,
                                 onValueChange = { weekdayMinutes = it },
@@ -190,7 +247,8 @@ fun ParentConfigScreen(
 
                             Spacer(modifier = Modifier.height(8.dp))
 
-                            Text("Limit dzienny weekend: ${weekendMinutes.toInt()} min", color = Color.White, fontSize = 13.sp)
+                            val weekendTotal = weekendMinutes.toInt() + bonusMins
+                            Text("Limit dzienny weekend: ${weekendMinutes.toInt()} min ${if (bonusMins > 0) "(+$bonusMins min premii = $weekendTotal min)" else ""}", color = Color.White, fontSize = 13.sp)
                             Slider(
                                 value = weekendMinutes,
                                 onValueChange = { weekendMinutes = it },
@@ -251,6 +309,72 @@ fun ParentConfigScreen(
 
                             HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp), color = Color(0xFF334155))
 
+                            // Sekcja konfiguracji progu ostrzeżenia
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Wyświetlaj ostrzeżenie przed końcem:",
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "Ile minut przed końcem czasu ma paść komunikat głosowy i pojawić się popup",
+                                        color = Color(0xFF94A3B8),
+                                        fontSize = 11.sp
+                                    )
+                                }
+                                Text(
+                                    text = "${warningMinutes.toInt()} min",
+                                    color = Color(0xFFFDBA74),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(1, 2, 3, 5, 10).forEach { mins ->
+                                    val isSelected = warningMinutes.toInt() == mins
+                                    OutlinedButton(
+                                        onClick = {
+                                            warningMinutes = mins.toFloat()
+                                            onUpdatePolicy(policy.copy(warningThresholdMinutes = mins))
+                                        },
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            containerColor = if (isSelected) Color(0xFFEA580C).copy(alpha = 0.3f) else Color.Transparent,
+                                            contentColor = if (isSelected) Color(0xFFFDBA74) else Color(0xFF94A3B8)
+                                        ),
+                                        border = androidx.compose.foundation.BorderStroke(
+                                            1.dp,
+                                            if (isSelected) Color(0xFFF97316) else Color(0xFF475569)
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                        modifier = Modifier.height(28.dp)
+                                    ) {
+                                        Text("$mins min", fontSize = 11.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal)
+                                    }
+                                }
+                            }
+                            Slider(
+                                value = warningMinutes,
+                                onValueChange = {
+                                    warningMinutes = kotlin.math.round(it)
+                                },
+                                onValueChangeFinished = {
+                                    onUpdatePolicy(policy.copy(warningThresholdMinutes = warningMinutes.toInt()))
+                                },
+                                valueRange = 1f..15f,
+                                steps = 13
+                            )
+
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp), color = Color(0xFF334155))
+
                             // Sekcja konfiguracji komunikatów głosowych (TTS)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
@@ -275,7 +399,7 @@ fun ParentConfigScreen(
                             )
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            // 1. Ostrzeżenie na 3 minuty przed końcem
+                            // 1. Ostrzeżenie przed końcem (konfigurowalny próg)
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(10.dp),
@@ -283,7 +407,7 @@ fun ParentConfigScreen(
                             ) {
                                 Column(modifier = Modifier.padding(12.dp)) {
                                     Text(
-                                        text = "1. Ostrzeżenie 3 minuty przed końcem gry:",
+                                        text = "1. Ostrzeżenie na ${warningMinutes.toInt()} minuty przed końcem gry:",
                                         color = Color(0xFFFDBA74),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold
@@ -646,12 +770,35 @@ fun ParentConfigScreen(
                             it.packageName.contains(appSearchQuery, ignoreCase = true)
                         }
 
-                        Text(
-                            text = "Znaleziono ${filteredApps.size} aplikacji (Aktywne dla dziecka: $activeCount)",
-                            color = Color(0xFF94A3B8),
-                            fontSize = 11.sp,
-                            modifier = Modifier.padding(bottom = 8.dp)
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Znaleziono ${filteredApps.size} aplikacji (Aktywne: $activeCount)",
+                                color = Color(0xFF94A3B8),
+                                fontSize = 11.sp
+                            )
+                            FilledTonalButton(
+                                onClick = {
+                                    newAppName = ""
+                                    newAppPackage = ""
+                                    newAppCategory = "Gra"
+                                    showAddAppDialog = true
+                                },
+                                shape = RoundedCornerShape(8.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = Color(0xFF0284C7),
+                                    contentColor = Color.White
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Dodaj grę / aplikację", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
 
                         LazyColumn(modifier = Modifier.fillMaxSize()) {
                             items(filteredApps) { app ->
@@ -678,6 +825,31 @@ fun ParentConfigScreen(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
+
+                                        val usedSec = appUsageToday[app.packageName] ?: 0L
+                                        if (usedSec > 0L) {
+                                            val usedMins = usedSec / 60
+                                            val usedSecRemainder = usedSec % 60
+                                            val timeLabel = if (usedMins > 0) "${usedMins} min ${usedSecRemainder} s" else "${usedSecRemainder} s"
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.padding(top = 2.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Schedule,
+                                                    contentDescription = null,
+                                                    tint = Color(0xFF38BDF8),
+                                                    modifier = Modifier.size(11.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(3.dp))
+                                                Text(
+                                                    text = "Dziś: $timeLabel",
+                                                    color = Color(0xFF38BDF8),
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                        }
                                     }
 
                                     Switch(
@@ -693,38 +865,242 @@ fun ParentConfigScreen(
                 }
             }
             2 -> {
-                // Dziennik audytu i próby obejścia
+                // Historia zużycia aplikacji oraz Dziennik audytu i próby obejścia
                 Card(
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "Rejestr zdarzeń i bezpieczeństwa",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
+                    LazyColumn(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+                        // Sekcja 1: Historia czasu spędzonego w poszczególnych aplikacjach dzisiaj
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.QueryStats,
+                                        contentDescription = null,
+                                        tint = Color(0xFF38BDF8),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Czas w grach i aplikacjach (Dziś)",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 16.sp
+                                    )
+                                }
+
+                                val totalTodayMins = consumedSecondsToday / 60
+                                Text(
+                                    text = "Łącznie: ${totalTodayMins} min",
+                                    color = Color(0xFF38BDF8),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Szczegółowy podział czasu, który dziecko spędziło w konkretnych grach i programach.",
+                                color = Color(0xFF94A3B8),
+                                fontSize = 11.sp
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                        }
+
+                        // Wyznacz aplikacje z czasem > 0
+                        val appsMap = allowedApps.associateBy { it.packageName }
+                        val usageItems = appUsageToday
+                            .filter { it.value > 0L }
+                            .map { (pkg, sec) ->
+                                val appInfo = appsMap[pkg]
+                                val name = appInfo?.displayName ?: pkg.substringAfterLast('.')
+                                val category = appInfo?.category ?: "Aplikacja"
+                                Triple(pkg, name, sec) to category
+                            }
+                            .sortedByDescending { it.first.third }
+
+                        if (usageItems.isEmpty()) {
+                            item {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = Color(0xFF0F172A).copy(alpha = 0.7f),
+                                    modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(16.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.SportsEsports,
+                                            contentDescription = null,
+                                            tint = Color(0xFF64748B),
+                                            modifier = Modifier.size(32.dp)
+                                        )
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            text = "Brak zarejestrowanego czasu w aplikacjach dzisiaj",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 13.sp
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = "Gdy dziecko uruchomi dowolną grę, licznik zacznie odmierzać czas i pojawi się tutaj szczegółowy raport.",
+                                            color = Color(0xFF94A3B8),
+                                            fontSize = 11.sp,
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            val maxSec = usageItems.maxOfOrNull { it.first.third } ?: 1L
+                            items(usageItems) { item ->
+                                val (triple, category) = item
+                                val (pkg, name, sec) = triple
+                                val mins = sec / 60
+                                val remainderSec = sec % 60
+                                val timeText = if (mins > 0) "${mins} min ${remainderSec} s" else "${remainderSec} s"
+                                val fraction = (sec.toFloat() / maxSec.toFloat()).coerceIn(0.05f, 1f)
+                                val pctOfTotal = if (consumedSecondsToday > 0) {
+                                    ((sec.toDouble() / consumedSecondsToday.toDouble()) * 100).toInt()
+                                } else 100
+
+                                Card(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A).copy(alpha = 0.8f))
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Icon(
+                                                    imageVector = Icons.Default.SportsEsports,
+                                                    contentDescription = null,
+                                                    tint = Color(0xFF38BDF8),
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = name,
+                                                    color = Color.White,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 13.sp
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Surface(
+                                                    shape = RoundedCornerShape(4.dp),
+                                                    color = Color(0xFF334155)
+                                                ) {
+                                                    Text(
+                                                        text = category,
+                                                        color = Color(0xFF94A3B8),
+                                                        fontSize = 9.sp,
+                                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                    )
+                                                }
+                                            }
+
+                                            Text(
+                                                text = timeText,
+                                                color = Color(0xFF38BDF8),
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp
+                                            )
+                                        }
+
+                                        Spacer(modifier = Modifier.height(6.dp))
+
+                                        // Pasek postępu
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(6.dp)
+                                                .clip(RoundedCornerShape(3.dp))
+                                                .background(Color(0xFF334155))
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth(fraction)
+                                                    .fillMaxHeight()
+                                                    .background(Color(0xFF0284C7))
+                                            )
+                                        }
+
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = pkg,
+                                                color = Color(0xFF64748B),
+                                                fontSize = 10.sp
+                                            )
+                                            Text(
+                                                text = "$pctOfTotal% dzisiejszego czasu",
+                                                color = Color(0xFF94A3B8),
+                                                fontSize = 10.sp
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            item {
+                                Spacer(modifier = Modifier.height(14.dp))
+                            }
+                        }
+
+                        // Sekcja 2: Dziennik zdarzeń i audytu bezpieczeństwa
+                        item {
+                            HorizontalDivider(color = Color(0xFF334155), modifier = Modifier.padding(vertical = 12.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Security,
+                                    contentDescription = null,
+                                    tint = Color(0xFFF59E0B),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Rejestr audytu i zabezpieczeń",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
 
                         if (auditEvents.isEmpty()) {
-                            Text(
-                                text = "Brak zarejestrowanych anomalii.",
-                                color = Color(0xFF94A3B8),
-                                fontSize = 13.sp
-                            )
+                            item {
+                                Text(
+                                    text = "Brak zarejestrowanych anomalii.",
+                                    color = Color(0xFF94A3B8),
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(vertical = 8.dp)
+                                )
+                            }
                         } else {
-                            LazyColumn(modifier = Modifier.fillMaxSize()) {
-                                items(auditEvents) { event ->
-                                    Column(modifier = Modifier.padding(vertical = 6.dp)) {
-                                        Text(
-                                            text = "${event.eventType}: ${event.details}",
-                                            color = if (event.eventType.contains("ALERT") || event.eventType.contains("FAILED")) Color(0xFFF43F5E) else Color(0xFFE2E8F0),
-                                            fontSize = 12.sp
-                                        )
-                                        HorizontalDivider(color = Color(0xFF334155), modifier = Modifier.padding(top = 6.dp))
-                                    }
+                            items(auditEvents) { event ->
+                                Column(modifier = Modifier.padding(vertical = 6.dp)) {
+                                    Text(
+                                        text = "${event.eventType}: ${event.details}",
+                                        color = if (event.eventType.contains("ALERT") || event.eventType.contains("FAILED")) Color(0xFFF43F5E) else Color(0xFFE2E8F0),
+                                        fontSize = 12.sp
+                                    )
+                                    HorizontalDivider(color = Color(0xFF334155), modifier = Modifier.padding(top = 6.dp))
                                 }
                             }
                         }
@@ -733,4 +1109,81 @@ fun ParentConfigScreen(
             }
         }
     }
+
+    if (showAddAppDialog) {
+        AlertDialog(
+            onDismissRequest = { showAddAppDialog = false },
+            title = {
+                Text(
+                    text = "Dodaj aplikację dla dziecka",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
+            },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "Wpisz nazwę oraz identyfikator pakietu aplikacji lub gry:",
+                        color = Color(0xFF94A3B8),
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    )
+                    OutlinedTextField(
+                        value = newAppName,
+                        onValueChange = { newAppName = it },
+                        label = { Text("Nazwa gry (np. Brawl Stars, Roblox)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = newAppPackage,
+                        onValueChange = { newAppPackage = it },
+                        label = { Text("Pakiet (np. com.supercell.brawlstars)") },
+                        singleLine = true,
+                        placeholder = { Text("opcjonalnie") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = newAppCategory,
+                        onValueChange = { newAppCategory = it },
+                        label = { Text("Kategoria (np. Gra, Edukacja)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (newAppName.isNotBlank()) {
+                            val pkg = if (newAppPackage.isNotBlank()) newAppPackage.trim() else "app.custom." + newAppName.lowercase().replace(" ", "")
+                            val cat = if (newAppCategory.isNotBlank()) newAppCategory.trim() else "Gra"
+                            onAddCustomApp(
+                                AllowedApp(
+                                    packageName = pkg,
+                                    displayName = newAppName.trim(),
+                                    category = cat,
+                                    isEnabled = true
+                                )
+                            )
+                            showAddAppDialog = false
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981))
+                ) {
+                    Text("Dodaj i włącz dla dziecka", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddAppDialog = false }) {
+                    Text("Anuluj", color = Color(0xFF94A3B8))
+                }
+            },
+            containerColor = Color(0xFF1E293B)
+        )
+    }
 }
+

@@ -56,6 +56,7 @@ export interface ChildPolicy {
   dailyLimitMinutesWeekend: number;
   sessionLimitMinutes: number;
   warningThresholdMinutes: number;
+  bonusMinutesToday: number;
   voiceWarningMessage: string;
   voiceExpiredMessage: string;
 }
@@ -188,6 +189,7 @@ const INITIAL_POLICY: ChildPolicy = {
   dailyLimitMinutesWeekend: 90,
   sessionLimitMinutes: 20,
   warningThresholdMinutes: 3,
+  bonusMinutesToday: 0,
   voiceWarningMessage: 'Uwaga! Za trzy minuty koniec gry. Dokończ poziom i zapisz stan gry.',
   voiceExpiredMessage: 'Koniec czasu na gry! Ekran został zablokowany.',
 };
@@ -200,14 +202,55 @@ export default function App() {
   const [wallClockShiftSeconds, setWallClockShiftSeconds] = useState<number>(0);
 
   // Zmienne stanu odpowiadające SessionTimerEngine w Kotlin
-  const [consumedSecondsToday, setConsumedSecondsToday] = useState<number>(0);
+  // Zmienne stanu odpowiadające SessionTimerEngine w Kotlin z trwałością localStorage
+  const [consumedSecondsToday, setConsumedSecondsToday] = useState<number>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('family_control_consumed_v2');
+        if (saved) return Number(saved) || 0;
+      } catch (e) {}
+    }
+    return 0;
+  });
   const [currentSessionSeconds, setCurrentSessionSeconds] = useState<number>(0);
   const [monotonicUptimeSeconds, setMonotonicUptimeSeconds] = useState<number>(1240);
   const [lastCheckpointSeconds, setLastCheckpointSeconds] = useState<number>(0);
   const [sessionState, setSessionState] = useState<SessionState>('ACTIVE');
-  const [policy, setPolicy] = useState<ChildPolicy>(INITIAL_POLICY);
-  const [apps, setApps] = useState<AllowedApp[]>(INITIAL_TABLET_APPS);
+  const [policy, setPolicy] = useState<ChildPolicy>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('family_control_policy_v2');
+        if (saved) return { ...INITIAL_POLICY, ...JSON.parse(saved) };
+      } catch (e) {}
+    }
+    return INITIAL_POLICY;
+  });
+  const [apps, setApps] = useState<AllowedApp[]>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('family_control_apps_v2');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch (e) {}
+    }
+    return INITIAL_TABLET_APPS;
+  });
   const [activeApp, setActiveApp] = useState<AllowedApp | null>(null);
+  const [appUsageToday, setAppUsageToday] = useState<Record<string, number>>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('family_control_usage_v2');
+        if (saved) return JSON.parse(saved);
+      } catch (e) {}
+    }
+    return {
+      'yt-kids': 720, // 12 min
+      'scratch-jr': 480, // 8 min
+      'duolingo': 300, // 5 min
+    };
+  });
 
   const [showRequestAppModal, setShowRequestAppModal] = useState<boolean>(false);
   const [showThreeMinWarningModal, setShowThreeMinWarningModal] = useState<boolean>(false);
@@ -215,6 +258,12 @@ export default function App() {
   const [blockedAppAttempt, setBlockedAppAttempt] = useState<AllowedApp | null>(null);
   const [pendingUnlockApp, setPendingUnlockApp] = useState<AllowedApp | null>(null);
   const [appSearchQuery, setAppSearchQuery] = useState<string>('');
+
+  // Formularz dodawania własnej aplikacji
+  const [showAddAppModal, setShowAddAppModal] = useState<boolean>(false);
+  const [newAppNameInput, setNewAppNameInput] = useState<string>('');
+  const [newAppCategoryInput, setNewAppCategoryInput] = useState<string>('Gry');
+  const [newAppPackageInput, setNewAppPackageInput] = useState<string>('');
 
   const speakWarningVoice = (text: string) => {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -231,7 +280,15 @@ export default function App() {
   };
 
   // --- ZABEZPIECZENIE PIN (PinSecurityManager) ---
-  const [parentPin, setParentPin] = useState<string>('1234');
+  const [parentPin, setParentPin] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('family_control_pin_v2');
+        if (saved && saved.length === 4) return saved;
+      } catch (e) {}
+    }
+    return '1234';
+  });
   const [pinInput, setPinInput] = useState<string>('');
   const [showPinModal, setShowPinModal] = useState<boolean>(false);
   const [failedPinAttempts, setFailedPinAttempts] = useState<number>(0);
@@ -244,10 +301,51 @@ export default function App() {
       id: '1',
       timestamp: new Date().toLocaleTimeString(),
       eventType: 'SYSTEM_BOOT',
-      details: 'Inicjalizacja silnika offline z zapisanego checkpointu (DataStore).',
+      details: 'Inicjalizacja silnika offline z zapisanego punktu kontrolnego (trwały stan).',
       severity: 'info',
     },
   ]);
+
+  // Synchronizacja z localStorage (trwałość danych po restarcie)
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('family_control_apps_v2', JSON.stringify(apps));
+      } catch (e) {}
+    }
+  }, [apps]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('family_control_policy_v2', JSON.stringify(policy));
+      } catch (e) {}
+    }
+  }, [policy]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('family_control_usage_v2', JSON.stringify(appUsageToday));
+      } catch (e) {}
+    }
+  }, [appUsageToday]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('family_control_pin_v2', parentPin);
+      } catch (e) {}
+    }
+  }, [parentPin]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('family_control_consumed_v2', String(consumedSecondsToday));
+      } catch (e) {}
+    }
+  }, [consumedSecondsToday]);
 
   // --- WIDOK ZAKŁADEK GŁÓWNYCH ---
   const [mainView, setMainView] = useState<'simulator' | 'feasibility' | 'adr' | 'tests'>('simulator');
@@ -275,9 +373,9 @@ export default function App() {
     ]);
   };
 
-  // Obliczenie limitu dla bieżącego dnia
-  const todayLimitSeconds = policy.dailyLimitMinutesWeekday * 60;
-  const sessionLimitSeconds = policy.sessionLimitMinutes * 60;
+  // Obliczenie limitu dla bieżącego dnia (w tym przyznane przez rodzica premie)
+  const todayLimitSeconds = (policy.dailyLimitMinutesWeekday + (policy.bonusMinutesToday || 0)) * 60;
+  const sessionLimitSeconds = (policy.sessionLimitMinutes + (policy.bonusMinutesToday || 0)) * 60;
   const remainingDaily = Math.max(0, todayLimitSeconds - consumedSecondsToday);
   const remainingSession = Math.max(0, sessionLimitSeconds - currentSessionSeconds);
   const remainingSeconds = Math.min(remainingDaily, remainingSession);
@@ -305,25 +403,33 @@ export default function App() {
         });
 
         setCurrentSessionSeconds((prev) => prev + speedMultiplier);
+
+        // Zliczanie czasu spędzonego w aktualnie uruchomionej grze/aplikacji
+        if (activeApp) {
+          setAppUsageToday((prev) => ({
+            ...prev,
+            [activeApp.id]: (prev[activeApp.id] || 0) + speedMultiplier,
+          }));
+        }
       }
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [isSimulationPaused, speedMultiplier, sessionState, lastCheckpointSeconds]);
+  }, [isSimulationPaused, speedMultiplier, sessionState, lastCheckpointSeconds, activeApp]);
 
   // Ewaluacja stanów sesji (ACTIVE -> WARNING -> TIME_EXPIRED)
   useEffect(() => {
     if (sessionState === 'PARENT_MODE') return;
 
-    const warnThreshold = policy.warningThresholdMinutes * 60;
+    const warnThreshold = Math.max(30, policy.warningThresholdMinutes * 60);
 
-    // Automatyczne wyzwolenie komunikatu głosowego oraz popupu przy 3 minutach do końca (180s)
-    if (remainingSeconds <= 180 && remainingSeconds > 0 && !hasSpokenWarningRef.current) {
+    // Automatyczne wyzwolenie komunikatu głosowego oraz popupu przy progu ostrzeżenia (np. 1, 2, 3, 5 min)
+    if (remainingSeconds <= warnThreshold && remainingSeconds > 0 && !hasSpokenWarningRef.current) {
       hasSpokenWarningRef.current = true;
       setShowThreeMinWarningModal(true);
-      speakWarningVoice(policy.voiceWarningMessage || "Uwaga! Za trzy minuty koniec gry. Dokończ poziom i zapisz stan gry.");
-      addLog('VOICE_WARNING_3MIN', `Wyemitowano komunikat głosowy TTS: "${policy.voiceWarningMessage}"`, 'warning');
-    } else if (remainingSeconds > 180) {
+      speakWarningVoice(policy.voiceWarningMessage || `Uwaga! Za ${policy.warningThresholdMinutes} minuty koniec gry. Dokończ poziom i zapisz stan gry.`);
+      addLog('VOICE_WARNING', `Wyemitowano komunikat głosowy TTS (${policy.warningThresholdMinutes} min przed końcem): "${policy.voiceWarningMessage}"`, 'warning');
+    } else if (remainingSeconds > warnThreshold) {
       hasSpokenWarningRef.current = false;
     }
 
@@ -696,21 +802,55 @@ export default function App() {
                           <div className="flex items-center gap-2">
                             <button
                               onClick={() => {
-                                setConsumedSecondsToday((prev) => Math.max(0, prev - 900));
-                                addLog('BONUS_TIME', 'Rodzic przyznał dziecku +15 minut premii.', 'info');
+                                setPolicy((prev) => ({
+                                  ...prev,
+                                  bonusMinutesToday: (prev.bonusMinutesToday || 0) + 15,
+                                }));
+                                addLog('BONUS_TIME', `Rodzic przyznał dziecku +15 minut premii (Limit na dziś wzrósł o 15m).`, 'info');
                               }}
-                              className="px-2.5 py-1 text-xs bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 rounded-lg hover:bg-emerald-600/30"
+                              className="px-2.5 py-1 text-xs bg-emerald-600/30 text-emerald-200 border border-emerald-500/40 rounded-lg hover:bg-emerald-600/50 font-semibold"
                             >
                               +15 min premii
                             </button>
                             <button
+                              onClick={() => {
+                                setPolicy((prev) => ({
+                                  ...prev,
+                                  bonusMinutesToday: (prev.bonusMinutesToday || 0) + 30,
+                                }));
+                                addLog('BONUS_TIME', `Rodzic przyznał dziecku +30 minut premii (Limit na dziś wzrósł o 30m).`, 'info');
+                              }}
+                              className="px-2.5 py-1 text-xs bg-emerald-600/30 text-emerald-200 border border-emerald-500/40 rounded-lg hover:bg-emerald-600/50 font-semibold"
+                            >
+                              +30 min premii
+                            </button>
+                            <button
                               onClick={() => setSessionState('ACTIVE')}
-                              className="px-3 py-1 text-xs bg-sky-600 text-white rounded-lg hover:bg-sky-500"
+                              className="px-3 py-1 text-xs bg-sky-600 text-white rounded-lg hover:bg-sky-500 font-semibold"
                             >
                               Wróć do pulpitu dziecka
                             </button>
                           </div>
                         </div>
+
+                        {/* Informacja o przyznanej dzisiaj premii do limitu */}
+                        {(policy.bonusMinutesToday || 0) > 0 && (
+                          <div className="mt-3 p-2.5 bg-emerald-950/40 border border-emerald-500/40 rounded-xl flex items-center justify-between text-xs">
+                            <div className="flex items-center gap-2 text-emerald-300 font-semibold">
+                              <PlusCircle className="w-4 h-4 text-emerald-400" />
+                              <span>Przyznano dzisiaj premię: +{policy.bonusMinutesToday} min do limitu dziennego</span>
+                            </div>
+                            <button
+                              onClick={() => {
+                                setPolicy((prev) => ({ ...prev, bonusMinutesToday: 0 }));
+                                addLog('BONUS_RESET', 'Zresetowano dodatkową premię minutową.', 'info');
+                              }}
+                              className="text-[11px] text-slate-400 hover:text-rose-300 underline"
+                            >
+                              Cofnij premię
+                            </button>
+                          </div>
+                        )}
 
                         {/* Suwaki limitów */}
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 my-4">
@@ -719,7 +859,12 @@ export default function App() {
                               Limit dzienny (Dni powszednie)
                             </label>
                             <div className="flex items-center justify-between text-sm font-mono text-sky-400 mb-2">
-                              <span>{policy.dailyLimitMinutesWeekday} minut</span>
+                              <span>
+                                {policy.dailyLimitMinutesWeekday} min
+                                {(policy.bonusMinutesToday || 0) > 0 && (
+                                  <span className="text-emerald-400 text-xs ml-1">(+{policy.bonusMinutesToday}m = {policy.dailyLimitMinutesWeekday + policy.bonusMinutesToday}m)</span>
+                                )}
+                              </span>
                               <span className="text-xs text-slate-500">Zużyto: {Math.round(consumedSecondsToday / 60)}m</span>
                             </div>
                             <input
@@ -740,7 +885,12 @@ export default function App() {
                               Limit dzienny (Weekendy)
                             </label>
                             <div className="flex items-center justify-between text-sm font-mono text-sky-400 mb-2">
-                              <span>{policy.dailyLimitMinutesWeekend} minut</span>
+                              <span>
+                                {policy.dailyLimitMinutesWeekend} min
+                                {(policy.bonusMinutesToday || 0) > 0 && (
+                                  <span className="text-emerald-400 text-xs ml-1">(+{policy.bonusMinutesToday}m = {policy.dailyLimitMinutesWeekend + policy.bonusMinutesToday}m)</span>
+                                )}
+                              </span>
                             </div>
                             <input
                               type="range"
@@ -806,6 +956,52 @@ export default function App() {
                           </div>
                         </div>
 
+                        {/* Konfiguracja progu ostrzeżenia przed końcem */}
+                        <div className="p-4 bg-slate-800/60 rounded-xl border border-slate-700/60 my-2 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <div>
+                              <h3 className="text-xs font-semibold text-slate-200">
+                                Czas wyprzedzenia ostrzeżenia przed końcem gry
+                              </h3>
+                              <p className="text-[11px] text-slate-400">
+                                Ile minut przed wyczerpaniem limitu ma zostać uruchomione powiadomienie i lektor TTS
+                              </p>
+                            </div>
+                            <div className="text-sm font-mono font-bold text-amber-400">
+                              {policy.warningThresholdMinutes} min przed końcem
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 pt-1">
+                            {[1, 2, 3, 5, 10].map((m) => (
+                              <button
+                                key={m}
+                                type="button"
+                                onClick={() => setPolicy({ ...policy, warningThresholdMinutes: m })}
+                                className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
+                                  policy.warningThresholdMinutes === m
+                                    ? 'bg-amber-600 text-white font-bold'
+                                    : 'bg-slate-800 text-slate-400 hover:text-white border border-slate-700'
+                                }`}
+                              >
+                                {m} min
+                              </button>
+                            ))}
+                            <div className="flex-1 ml-2">
+                              <input
+                                type="range"
+                                min="1"
+                                max="15"
+                                step="1"
+                                value={policy.warningThresholdMinutes}
+                                onChange={(e) =>
+                                  setPolicy({ ...policy, warningThresholdMinutes: Number(e.target.value) })
+                                }
+                                className="w-full accent-amber-500 cursor-pointer"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
                         {/* Konfiguracja komunikatów głosowych (TTS) */}
                         <div className="p-4 bg-slate-800/80 rounded-xl border border-sky-500/30 space-y-3">
                           <div className="flex items-center justify-between">
@@ -825,7 +1021,7 @@ export default function App() {
                             <div className="p-3 bg-slate-900/70 rounded-lg border border-slate-700/60">
                               <div className="flex items-center justify-between mb-1.5">
                                 <label className="text-xs font-semibold text-amber-300">
-                                  1. Ostrzeżenie 3 minuty przed końcem sesji:
+                                  1. Ostrzeżenie na {policy.warningThresholdMinutes} minuty przed końcem sesji:
                                 </label>
                                 <div className="flex items-center gap-2">
                                   <button
@@ -901,11 +1097,160 @@ export default function App() {
                           </div>
                         </div>
 
+                        {/* Historia i czas spędzony w grach i aplikacjach (Dziś) */}
+                        <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700/60 my-3 space-y-3">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <Clock className="w-4 h-4 text-sky-400" />
+                              <h3 className="text-xs font-bold uppercase tracking-wider text-sky-400">
+                                Czas Spędzony w Grach i Aplikacjach (Dziś)
+                              </h3>
+                            </div>
+                            <span className="text-[11px] font-mono text-slate-300">
+                              Łącznie dziś: <strong className="text-white">{Math.round(consumedSecondsToday / 60)} min</strong>
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-400">
+                            Szczegółowy podział czasu, który dziecko spędziło w konkretnych grach i programach w dniu dzisiejszym.
+                          </p>
+
+                          <div className="space-y-2 pt-1">
+                            {apps.filter((a) => (appUsageToday[a.id] || 0) > 0)
+                              .sort((a, b) => (appUsageToday[b.id] || 0) - (appUsageToday[a.id] || 0))
+                              .map((app) => {
+                                const sec = appUsageToday[app.id] || 0;
+                                const mins = Math.floor(sec / 60);
+                                const remainderSec = sec % 60;
+                                const pct = consumedSecondsToday > 0 ? Math.round((sec / consumedSecondsToday) * 100) : 100;
+                                return (
+                                  <div key={app.id} className="p-2.5 bg-slate-900/80 rounded-lg border border-slate-800 text-xs">
+                                    <div className="flex items-center justify-between mb-1.5">
+                                      <div className="flex items-center gap-2">
+                                        <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: app.accentColor }} />
+                                        <span className="font-semibold text-white">{app.displayName}</span>
+                                        <span className="text-[10px] text-slate-400 bg-slate-800 px-1.5 py-0.5 rounded">{app.category}</span>
+                                      </div>
+                                      <div className="flex items-center gap-2 font-mono">
+                                        <span className="text-sky-300 font-bold">{mins > 0 ? `${mins} min ${remainderSec} s` : `${remainderSec} s`}</span>
+                                        <span className="text-[10px] text-slate-500">({pct}% dnia)</span>
+                                      </div>
+                                    </div>
+                                    <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                                      <div
+                                        className="h-full rounded-full transition-all duration-300"
+                                        style={{ width: `${Math.min(100, Math.max(5, pct))}%`, backgroundColor: app.accentColor }}
+                                      />
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            {apps.filter((a) => (appUsageToday[a.id] || 0) > 0).length === 0 && (
+                              <div className="p-4 text-center text-xs text-slate-500 bg-slate-900/40 rounded-lg border border-slate-800">
+                                Brak zarejestrowanego czasu w grach dzisiaj. Czas zlicza się automatycznie, gdy dziecko uruchomi grę.
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
                         {/* Whitelist aplikacji */}
                         <div className="mt-2">
-                          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
-                            Wszystkie Aplikacje Tabletu (App Whitelist)
-                          </h3>
+                          <div className="flex items-center justify-between mb-2">
+                            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                              Wszystkie Aplikacje Tabletu (App Whitelist)
+                            </h3>
+                            <div className="flex items-center gap-2">
+                              <button
+                                onClick={() => setShowAddAppModal(!showAddAppModal)}
+                                className="px-2.5 py-1 bg-sky-600 hover:bg-sky-500 text-white rounded text-[11px] font-semibold flex items-center gap-1 transition-colors"
+                              >
+                                <PlusCircle className="w-3.5 h-3.5" /> Dodaj nową grę
+                              </button>
+                              <button
+                                onClick={() => {
+                                  if (confirm('Czy na pewno chcesz przywrócić domyślne aplikacje tabletu?')) {
+                                    setApps(INITIAL_TABLET_APPS);
+                                    addLog('APPS_RESET', 'Przywrócono domyślną listę aplikacji tabletu.', 'warning');
+                                  }
+                                }}
+                                className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white rounded text-[10px] transition-colors"
+                              >
+                                Domyślne
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Formularz dodawania własnej aplikacji */}
+                          {showAddAppModal && (
+                            <div className="p-3 bg-slate-900 border border-sky-500/40 rounded-xl mb-3 space-y-2 animate-fadeIn">
+                              <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                                <PlusCircle className="w-4 h-4 text-sky-400" />
+                                Dodaj własną aplikację lub grę do tabletu
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                <input
+                                  type="text"
+                                  placeholder="Nazwa gry (np. Brawl Stars)"
+                                  value={newAppNameInput}
+                                  onChange={(e) => setNewAppNameInput(e.target.value)}
+                                  className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500"
+                                />
+                                <input
+                                  type="text"
+                                  placeholder="Pakiet (np. com.supercell.brawlstars)"
+                                  value={newAppPackageInput}
+                                  onChange={(e) => setNewAppPackageInput(e.target.value)}
+                                  className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500"
+                                />
+                                <select
+                                  value={newAppCategoryInput}
+                                  onChange={(e) => setNewAppCategoryInput(e.target.value)}
+                                  className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500"
+                                >
+                                  <option value="Gry">Gry Przygodowe / Zręcznościowe</option>
+                                  <option value="Edukacja">Edukacja & Nauka</option>
+                                  <option value="Kreatywność">Kreatywność & Rysowanie</option>
+                                  <option value="Wideo">Wideo & Bajki</option>
+                                  <option value="Inne">Inne programy</option>
+                                </select>
+                              </div>
+                              <div className="flex justify-end gap-2 pt-1">
+                                <button
+                                  onClick={() => setShowAddAppModal(false)}
+                                  className="px-2.5 py-1 text-xs text-slate-400 hover:text-white"
+                                >
+                                  Anuluj
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    if (newAppNameInput.trim()) {
+                                      const cleanPkg = newAppPackageInput.trim() || `com.app.${newAppNameInput.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
+                                      const colors = ['#10B981', '#6366F1', '#EC4899', '#F59E0B', '#8B5CF6', '#14B8A6', '#06B6D4'];
+                                      const randomColor = colors[Math.floor(Math.random() * colors.length)];
+                                      const newAppItem: AllowedApp = {
+                                        id: `custom-${Date.now()}`,
+                                        packageName: cleanPkg,
+                                        displayName: newAppNameInput.trim(),
+                                        category: newAppCategoryInput,
+                                        iconType: 'game',
+                                        accentColor: randomColor,
+                                        isEnabled: true,
+                                        ageRating: 'PEGI 3',
+                                        description: `Dodana przez rodzica: ${newAppNameInput.trim()}.`,
+                                      };
+                                      setApps([newAppItem, ...apps]);
+                                      addLog('APP_ADDED', `Rodzic dodał nową grę dla dziecka: ${newAppNameInput.trim()} (${cleanPkg})`, 'info');
+                                      setNewAppNameInput('');
+                                      setNewAppPackageInput('');
+                                      setShowAddAppModal(false);
+                                    }
+                                  }}
+                                  className="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-xs font-semibold shadow-sm transition-colors"
+                                >
+                                  Dodaj i włącz dla dziecka
+                                </button>
+                              </div>
+                            </div>
+                          )}
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             {apps.map((app) => (
                               <div
@@ -917,7 +1262,12 @@ export default function App() {
                                     <span className="w-2 h-2 rounded-full" style={{ backgroundColor: app.accentColor }} />
                                     {app.displayName}
                                   </span>
-                                  <span className="text-slate-400 text-[11px]">{app.packageName}</span>
+                                  <span className="text-slate-400 text-[11px] block">{app.packageName}</span>
+                                  {(appUsageToday[app.id] || 0) > 0 && (
+                                    <span className="inline-flex items-center gap-1 text-[10px] text-sky-400 bg-sky-950/60 px-1.5 py-0.5 rounded border border-sky-800/40 mt-1">
+                                      <Clock className="w-2.5 h-2.5" /> Dziś: {Math.floor((appUsageToday[app.id] || 0) / 60)}m {(appUsageToday[app.id] || 0) % 60}s
+                                    </span>
+                                  )}
                                 </div>
                                 <button
                                   onClick={() => {
@@ -1454,6 +1804,35 @@ export default function App() {
                       Blokada 60s
                     </span>
                   </button>
+
+                  {/* NOWOŚĆ: Symulacja czasu spędzonego w konkretnej grze */}
+                  <div className="pt-2 border-t border-slate-800/80">
+                    <div className="text-[11px] font-semibold text-slate-300 mb-1.5 flex items-center gap-1.5">
+                      <Clock className="w-3 h-3 text-sky-400" /> Symulacja historii gier:
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        onClick={() => {
+                          setConsumedSecondsToday((prev) => prev + 900);
+                          setAppUsageToday((prev) => ({ ...prev, 'yt-kids': (prev['yt-kids'] || 0) + 900 }));
+                          addLog('APP_TIME_RECORDED', 'Dopisano +15 min do gry YouTube Kids.', 'info');
+                        }}
+                        className="p-1.5 bg-slate-800 hover:bg-slate-750 text-[10px] text-slate-300 rounded border border-slate-700/60 text-left transition-colors"
+                      >
+                        +15m YouTube Kids
+                      </button>
+                      <button
+                        onClick={() => {
+                          setConsumedSecondsToday((prev) => prev + 600);
+                          setAppUsageToday((prev) => ({ ...prev, 'duolingo': (prev['duolingo'] || 0) + 600 }));
+                          addLog('APP_TIME_RECORDED', 'Dopisano +10 min do gry Duolingo Kids.', 'info');
+                        }}
+                        className="p-1.5 bg-slate-800 hover:bg-slate-750 text-[10px] text-slate-300 rounded border border-slate-700/60 text-left transition-colors"
+                      >
+                        +10m Duolingo
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
 

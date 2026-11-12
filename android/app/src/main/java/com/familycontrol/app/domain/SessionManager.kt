@@ -26,6 +26,7 @@ object SessionManager {
     private var isInitialized = false
 
     var isActivityResumed: Boolean = false
+    private var activePackageName: String? = null
 
     private val _currentState = MutableStateFlow(SessionState.ACTIVE)
     val currentState: StateFlow<SessionState> = _currentState.asStateFlow()
@@ -33,8 +34,19 @@ object SessionManager {
     private val _remainingSeconds = MutableStateFlow(0L)
     val remainingSeconds: StateFlow<Long> = _remainingSeconds.asStateFlow()
 
+    private val _appUsageToday = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val appUsageToday: StateFlow<Map<String, Long>> = _appUsageToday.asStateFlow()
+
+    fun setActiveAppPackage(packageName: String?) {
+        activePackageName = packageName
+    }
+
+    fun getActiveAppPackage(): String? = activePackageName
+
     fun init(context: Context) {
         if (isInitialized) return
+
+        repository.init(context.applicationContext)
 
         timerEngine = SessionTimerEngine(
             policy = repository.policyFlow.value,
@@ -45,10 +57,14 @@ object SessionManager {
             }
         )
 
+        // Załaduj stan z punktu kontrolnego repozytorium (odporność na restarty i stan początkowy)
+        timerEngine.restoreFromCheckpoint(repository.checkpointFlow.value)
+
         // Rozpoczęcie sesji dziecka
         timerEngine.startOrResumeSession()
         _currentState.value = timerEngine.getCurrentState()
         _remainingSeconds.value = timerEngine.getRemainingSeconds()
+        _appUsageToday.value = timerEngine.getAppUsageToday()
 
         // Obserwacja zmian polityki rodzica
         scope.launch {
@@ -68,9 +84,10 @@ object SessionManager {
      */
     fun tick(): SessionState {
         if (!isInitialized) return SessionState.ACTIVE
-        val state = timerEngine.tick()
+        val state = timerEngine.tick(activePackageName)
         _currentState.value = state
         _remainingSeconds.value = timerEngine.getRemainingSeconds()
+        _appUsageToday.value = timerEngine.getAppUsageToday()
         return state
     }
 
@@ -80,6 +97,16 @@ object SessionManager {
         timerEngine.startOrResumeSession()
         _currentState.value = timerEngine.getCurrentState()
         _remainingSeconds.value = timerEngine.getRemainingSeconds()
+        // Synchronizacja z repozytorium polityki
+        val currentPolicy = repository.policyFlow.value
+        scope.launch {
+            repository.updatePolicy(currentPolicy.copy(bonusMinutesToday = timerEngine.getBonusMinutesToday()))
+        }
+    }
+
+    fun getBonusMinutesToday(): Int {
+        if (!isInitialized) return 0
+        return timerEngine.getBonusMinutesToday()
     }
 
     fun unlockParentMode() {
@@ -98,5 +125,16 @@ object SessionManager {
     fun getConsumedSecondsToday(): Long {
         if (!isInitialized) return 0L
         return timerEngine.getConsumedSecondsToday()
+    }
+
+    fun getAppUsageToday(): Map<String, Long> {
+        if (!isInitialized) return emptyMap()
+        return timerEngine.getAppUsageToday()
+    }
+
+    fun recordManualAppUsage(packageName: String, seconds: Long) {
+        if (!isInitialized) return
+        timerEngine.recordManualAppUsage(packageName, seconds)
+        _appUsageToday.value = timerEngine.getAppUsageToday()
     }
 }

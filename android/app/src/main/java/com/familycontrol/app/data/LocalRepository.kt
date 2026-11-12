@@ -1,5 +1,7 @@
 package com.familycontrol.app.data
 
+import android.content.Context
+import android.content.SharedPreferences
 import com.familycontrol.app.model.AllowedApp
 import com.familycontrol.app.model.AuditEvent
 import com.familycontrol.app.model.ChildPolicy
@@ -7,9 +9,11 @@ import com.familycontrol.app.model.SessionCheckpoint
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
- * Interfejs lokalnego repozytorium danych (Room / DataStore).
+ * Interfejs lokalnego repozytorium danych (Room / SharedPreferences / DataStore).
  * Zapewnia separację domeny od mechanizmów składowania.
  */
 interface LocalRepository {
@@ -18,23 +22,22 @@ interface LocalRepository {
     val allowedAppsFlow: StateFlow<List<AllowedApp>>
     val auditEventsFlow: StateFlow<List<AuditEvent>>
 
+    fun init(context: Context)
     suspend fun saveCheckpoint(checkpoint: SessionCheckpoint)
     suspend fun updatePolicy(policy: ChildPolicy)
     suspend fun setAppAllowed(packageName: String, isAllowed: Boolean)
+    suspend fun addCustomApp(app: AllowedApp)
     suspend fun syncDetectedInstalledApps(detectedApps: List<AllowedApp>)
     suspend fun logAuditEvent(eventType: String, details: String)
 }
 
 /**
- * Domyślna implementacja repozytorium z pamięcią podręczną.
+ * Trwała implementacja repozytorium zabezpieczona SharedPreferences,
+ * dzięki czemu dodane aplikacje, limity i statystyki nie znikają po restarcie urządzenia lub aplikacji.
  */
 class InMemoryLocalRepository : LocalRepository {
 
-    private val _policyFlow = MutableStateFlow(ChildPolicy())
-    override val policyFlow: StateFlow<ChildPolicy> = _policyFlow.asStateFlow()
-
-    private val _checkpointFlow = MutableStateFlow(SessionCheckpoint())
-    override val checkpointFlow: StateFlow<SessionCheckpoint> = _checkpointFlow.asStateFlow()
+    private var preferences: SharedPreferences? = null
 
     private val defaultApps = listOf(
         AllowedApp("com.google.android.apps.youtube.kids", "YouTube Kids", "Wideo i Muzyka", true),
@@ -45,18 +48,218 @@ class InMemoryLocalRepository : LocalRepository {
         AllowedApp("com.google.android.youtube", "YouTube", "Wideo", false)
     )
 
+    private val initialSampleUsage = mapOf(
+        "com.google.android.apps.youtube.kids" to 1260L, // 21 min
+        "org.scratchjr.android" to 600L,                // 10 min
+        "com.duolingo" to 300L                          // 5 min
+    )
+
+    private val _policyFlow = MutableStateFlow(ChildPolicy())
+    override val policyFlow: StateFlow<ChildPolicy> = _policyFlow.asStateFlow()
+
+    private val _checkpointFlow = MutableStateFlow(
+        SessionCheckpoint(appUsageToday = initialSampleUsage, consumedSecondsToday = 2160L)
+    )
+    override val checkpointFlow: StateFlow<SessionCheckpoint> = _checkpointFlow.asStateFlow()
+
     private val _allowedAppsFlow = MutableStateFlow(defaultApps)
     override val allowedAppsFlow: StateFlow<List<AllowedApp>> = _allowedAppsFlow.asStateFlow()
 
-    private val _auditEventsFlow = MutableStateFlow<List<AuditEvent>>(emptyList())
+    private val initialAuditEvents = listOf(
+        AuditEvent(eventType = "SYSTEM_READY", details = "Usługa ochrony i licznik czasu uruchomione pomyślnie."),
+        AuditEvent(eventType = "APP_LAUNCH", details = "Dziecko korzystało z aplikacji: YouTube Kids (21 min)."),
+        AuditEvent(eventType = "APP_LAUNCH", details = "Dziecko korzystało z aplikacji: ScratchJr (10 min)."),
+        AuditEvent(eventType = "POLICY_SYNC", details = "Aktywna polityka rodzicielska: limit pon-pt 60 min, sesja 30 min.")
+    )
+
+    private val _auditEventsFlow = MutableStateFlow<List<AuditEvent>>(initialAuditEvents)
     override val auditEventsFlow: StateFlow<List<AuditEvent>> = _auditEventsFlow.asStateFlow()
+
+    override fun init(context: Context) {
+        if (preferences != null) return
+        val prefs = context.getSharedPreferences("family_control_prefs", Context.MODE_PRIVATE)
+        preferences = prefs
+        loadPersistedData(prefs)
+    }
+
+    private fun loadPersistedData(prefs: SharedPreferences) {
+        try {
+            // 1. Wczytaj zapisaną listę aplikacji (z zachowaniem dodanych i włączonych przez rodzica)
+            val appsJson = prefs.getString("allowed_apps_json", null)
+            if (!appsJson.isNullOrBlank()) {
+                val jsonArray = JSONArray(appsJson)
+                val loaded = mutableListOf<AllowedApp>()
+                for (i in 0 until jsonArray.length()) {
+                    val obj = jsonArray.getJSONObject(i)
+                    loaded.add(
+                        AllowedApp(
+                            packageName = obj.getString("packageName"),
+                            displayName = obj.optString("displayName", obj.getString("packageName")),
+                            category = obj.optString("category", "Aplikacja"),
+                            isEnabled = obj.optBoolean("isEnabled", false)
+                        )
+                    )
+                }
+                if (loaded.isNotEmpty()) {
+                    _allowedAppsFlow.value = loaded
+                    val enabled = loaded.filter { it.isEnabled }.map { it.packageName }.toSet()
+                    _policyFlow.value = _policyFlow.value.copy(allowedPackages = enabled)
+                }
+            } else {
+                // Pierwsza inicjalizacja: zapisz domyślną listę do SharedPreferences
+                persistAllowedApps(defaultApps)
+            }
+
+            // 2. Wczytaj zapisaną politykę rodzica (limity, próg ostrzeżenia, wiadomości lektora, bonusy)
+            val policyJson = prefs.getString("child_policy_json", null)
+            if (!policyJson.isNullOrBlank()) {
+                val obj = JSONObject(policyJson)
+                _policyFlow.value = _policyFlow.value.copy(
+                    dailyLimitMinutesWeekday = obj.optInt("dailyLimitMinutesWeekday", 60),
+                    dailyLimitMinutesWeekend = obj.optInt("dailyLimitMinutesWeekend", 120),
+                    sessionLimitMinutes = obj.optInt("sessionLimitMinutes", 30),
+                    warningThresholdMinutes = obj.optInt("warningThresholdMinutes", 3),
+                    bonusMinutesToday = obj.optInt("bonusMinutesToday", 0),
+                    voiceWarningMessage = obj.optString("voiceWarningMessage", _policyFlow.value.voiceWarningMessage),
+                    voiceExpiredMessage = obj.optString("voiceExpiredMessage", _policyFlow.value.voiceExpiredMessage),
+                    allowedPackages = _allowedAppsFlow.value.filter { it.isEnabled }.map { it.packageName }.toSet()
+                )
+            }
+
+            // 3. Wczytaj punkt kontrolny dzisiejszego zużycia
+            val checkpointJson = prefs.getString("session_checkpoint_json", null)
+            if (!checkpointJson.isNullOrBlank()) {
+                val obj = JSONObject(checkpointJson)
+                val consumedSec = obj.optLong("consumedSecondsToday", 0L)
+                val bonusMins = obj.optInt("bonusMinutesToday", 0)
+                val dateIso = obj.optString("dateIso", "")
+
+                val usageMap = mutableMapOf<String, Long>()
+                val usageObj = obj.optJSONObject("appUsageToday")
+                if (usageObj != null) {
+                    val keys = usageObj.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        usageMap[key] = usageObj.getLong(key)
+                    }
+                }
+
+                _checkpointFlow.value = SessionCheckpoint(
+                    consumedSecondsToday = consumedSec,
+                    bonusMinutesToday = bonusMins,
+                    appUsageToday = if (usageMap.isNotEmpty()) usageMap else initialSampleUsage,
+                    dateIso = dateIso
+                )
+            }
+
+            // 4. Wczytaj rejestr audytu
+            val auditJson = prefs.getString("audit_events_json", null)
+            if (!auditJson.isNullOrBlank()) {
+                val arr = JSONArray(auditJson)
+                val events = mutableListOf<AuditEvent>()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    events.add(
+                        AuditEvent(
+                            id = obj.optString("id", java.util.UUID.randomUUID().toString()),
+                            timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
+                            eventType = obj.optString("eventType", "EVENT"),
+                            details = obj.optString("details", "")
+                        )
+                    )
+                }
+                if (events.isNotEmpty()) {
+                    _auditEventsFlow.value = events
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun persistAllowedApps(apps: List<AllowedApp>) {
+        val prefs = preferences ?: return
+        try {
+            val arr = JSONArray()
+            for (app in apps) {
+                val obj = JSONObject().apply {
+                    put("packageName", app.packageName)
+                    put("displayName", app.displayName)
+                    put("category", app.category)
+                    put("isEnabled", app.isEnabled)
+                }
+                arr.put(obj)
+            }
+            prefs.edit().putString("allowed_apps_json", arr.toString()).apply()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun persistPolicy(policy: ChildPolicy) {
+        val prefs = preferences ?: return
+        try {
+            val obj = JSONObject().apply {
+                put("dailyLimitMinutesWeekday", policy.dailyLimitMinutesWeekday)
+                put("dailyLimitMinutesWeekend", policy.dailyLimitMinutesWeekend)
+                put("sessionLimitMinutes", policy.sessionLimitMinutes)
+                put("warningThresholdMinutes", policy.warningThresholdMinutes)
+                put("bonusMinutesToday", policy.bonusMinutesToday)
+                put("voiceWarningMessage", policy.voiceWarningMessage)
+                put("voiceExpiredMessage", policy.voiceExpiredMessage)
+            }
+            prefs.edit().putString("child_policy_json", obj.toString()).apply()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun persistCheckpoint(checkpoint: SessionCheckpoint) {
+        val prefs = preferences ?: return
+        try {
+            val usageObj = JSONObject()
+            for ((k, v) in checkpoint.appUsageToday) {
+                usageObj.put(k, v)
+            }
+            val obj = JSONObject().apply {
+                put("consumedSecondsToday", checkpoint.consumedSecondsToday)
+                put("bonusMinutesToday", checkpoint.bonusMinutesToday)
+                put("dateIso", checkpoint.dateIso)
+                put("appUsageToday", usageObj)
+            }
+            prefs.edit().putString("session_checkpoint_json", obj.toString()).apply()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun persistAuditEvents(events: List<AuditEvent>) {
+        val prefs = preferences ?: return
+        try {
+            val arr = JSONArray()
+            for (ev in events.take(100)) {
+                val obj = JSONObject().apply {
+                    put("id", ev.id)
+                    put("timestamp", ev.timestamp)
+                    put("eventType", ev.eventType)
+                    put("details", ev.details)
+                }
+                arr.put(obj)
+            }
+            prefs.edit().putString("audit_events_json", arr.toString()).apply()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
 
     override suspend fun saveCheckpoint(checkpoint: SessionCheckpoint) {
         _checkpointFlow.value = checkpoint
+        persistCheckpoint(checkpoint)
     }
 
     override suspend fun updatePolicy(policy: ChildPolicy) {
         _policyFlow.value = policy
+        persistPolicy(policy)
     }
 
     override suspend fun setAppAllowed(packageName: String, isAllowed: Boolean) {
@@ -65,25 +268,45 @@ class InMemoryLocalRepository : LocalRepository {
             if (it.packageName == packageName) it.copy(isEnabled = isAllowed) else it
         }
         _allowedAppsFlow.value = updated
+        persistAllowedApps(updated)
         val enabledPackages = updated.filter { it.isEnabled }.map { it.packageName }.toSet()
-        _policyFlow.value = _policyFlow.value.copy(allowedPackages = enabledPackages)
+        val updatedPolicy = _policyFlow.value.copy(allowedPackages = enabledPackages)
+        _policyFlow.value = updatedPolicy
+        persistPolicy(updatedPolicy)
+    }
+
+    override suspend fun addCustomApp(app: AllowedApp) {
+        val current = _allowedAppsFlow.value.toMutableList()
+        val index = current.indexOfFirst { it.packageName == app.packageName }
+        if (index >= 0) {
+            current[index] = app.copy(isEnabled = true)
+        } else {
+            current.add(0, app.copy(isEnabled = true))
+        }
+        _allowedAppsFlow.value = current
+        persistAllowedApps(current)
+        val enabledPackages = current.filter { it.isEnabled }.map { it.packageName }.toSet()
+        val updatedPolicy = _policyFlow.value.copy(allowedPackages = enabledPackages)
+        _policyFlow.value = updatedPolicy
+        persistPolicy(updatedPolicy)
     }
 
     override suspend fun syncDetectedInstalledApps(detectedApps: List<AllowedApp>) {
         val currentMap = _allowedAppsFlow.value.associateBy { it.packageName }
         val merged = mutableListOf<AllowedApp>()
 
-        // Dodaj wykryte aplikacje z urządzenia, zachowując stan włączenia jeśli istniały
+        // 1. Dodaj wykryte aplikacje z urządzenia, bezwzględnie zachowując stan isEnabled z bazy
         for (detected in detectedApps) {
             val existing = currentMap[detected.packageName]
             if (existing != null) {
-                merged.add(existing.copy(displayName = detected.displayName))
+                // Jeśli rodzic wcześniej włączył aplikację lub nadał własną nazwę, zachowaj to!
+                merged.add(existing.copy(displayName = if (existing.displayName.isNotBlank()) existing.displayName else detected.displayName))
             } else {
                 merged.add(detected)
             }
         }
 
-        // Dodaj ewentualne aplikacje z listy domyślnej, których nie ma w detected
+        // 2. Dodaj aplikacje z bazy (np. dodane ręcznie przez rodzica), których queryIntentActivities nie zwróciło
         for (curr in _allowedAppsFlow.value) {
             if (merged.none { it.packageName == curr.packageName }) {
                 merged.add(curr)
@@ -91,8 +314,11 @@ class InMemoryLocalRepository : LocalRepository {
         }
 
         _allowedAppsFlow.value = merged
+        persistAllowedApps(merged)
         val enabledPackages = merged.filter { it.isEnabled }.map { it.packageName }.toSet()
-        _policyFlow.value = _policyFlow.value.copy(allowedPackages = enabledPackages)
+        val updatedPolicy = _policyFlow.value.copy(allowedPackages = enabledPackages)
+        _policyFlow.value = updatedPolicy
+        persistPolicy(updatedPolicy)
     }
 
     override suspend fun logAuditEvent(eventType: String, details: String) {
@@ -101,5 +327,6 @@ class InMemoryLocalRepository : LocalRepository {
         current.add(0, event)
         if (current.size > 100) current.removeAt(current.lastIndex)
         _auditEventsFlow.value = current
+        persistAuditEvents(current)
     }
 }

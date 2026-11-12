@@ -23,6 +23,9 @@ class SessionTimerEngine(
     // Czas trwania bieżącej sesji w sekundach
     private var sessionElapsedSeconds: Long = 0L
 
+    // Zużycie czasu w bieżącym dniu w podziale na pakiety aplikacji (np. "com.duolingo" -> 600s)
+    private val appUsageToday: MutableMap<String, Long> = mutableMapOf()
+
     // Ostatni punkt pomiarowy monotoniczny
     private var lastMonotonicMark: Long = 0L
 
@@ -34,6 +37,9 @@ class SessionTimerEngine(
 
     // Wykryta anomalia zegara
     private var isTamperFlagged: Boolean = false
+
+    // Dodatkowy czas (premia) przyznany dzisiaj przez rodzica w minutach
+    private var bonusMinutesToday: Int = policy.bonusMinutesToday
 
     // Ostatni znany dzień w formacie YYYYMMDD
     private var currentDayCode: Int = calculateDayCode(wallClock())
@@ -50,10 +56,15 @@ class SessionTimerEngine(
         if (nowDayCode == checkpoint.epochDayNumber.toInt()) {
             consumedSecondsToday = checkpoint.consumedSecondsToday
             sessionElapsedSeconds = checkpoint.sessionElapsedSeconds
+            bonusMinutesToday = checkpoint.bonusMinutesToday
+            appUsageToday.clear()
+            appUsageToday.putAll(checkpoint.appUsageToday)
         } else {
-            // Nowy dzień - zerujemy zużycie dzienne i sesyjne
+            // Nowy dzień - zerujemy zużycie dzienne, sesyjne, bonusy oraz czas w aplikacjach
             consumedSecondsToday = 0L
             sessionElapsedSeconds = 0L
+            bonusMinutesToday = 0
+            appUsageToday.clear()
             currentDayCode = nowDayCode
         }
         isTamperFlagged = checkpoint.isTamperSuspected
@@ -92,8 +103,9 @@ class SessionTimerEngine(
 
     /**
      * Główny cykl aktualizacji zegara (wywoływany co 1 sekundę przez coroutine lub timer).
+     * @param activePackage Identyfikator pakietu aktualnie otwartej aplikacji/gry (lub null/pulpit)
      */
-    fun tick(): SessionState {
+    fun tick(activePackage: String? = null): SessionState {
         if (!isSessionActive || state == SessionState.TIME_EXPIRED || state == SessionState.PARENT_MODE) {
             return state
         }
@@ -107,12 +119,20 @@ class SessionTimerEngine(
             sessionElapsedSeconds += deltaSeconds
             lastMonotonicMark += deltaSeconds * 1000L
 
+            // Rejestracja czasu dla aktualnie otwartej gry / aplikacji
+            if (!activePackage.isNullOrBlank()) {
+                val currentAppTime = appUsageToday[activePackage] ?: 0L
+                appUsageToday[activePackage] = currentAppTime + deltaSeconds
+            }
+
             // Sprawdzenie zmiany dnia
             val today = calculateDayCode(wallClock())
             if (today != currentDayCode) {
-                // Jeśli zmiana dnia nastąpiła naturalnie, resetujemy limit
+                // Jeśli zmiana dnia nastąpiła naturalnie, resetujemy limit, bonusy i statystyki dzienne
                 consumedSecondsToday = 0L
                 sessionElapsedSeconds = 0L
+                bonusMinutesToday = 0
+                appUsageToday.clear()
                 currentDayCode = today
             }
 
@@ -129,17 +149,20 @@ class SessionTimerEngine(
     }
 
     /**
-     * Zwraca całkowity limit w sekundach dla dzisiejszego dnia.
+     * Zwraca całkowity limit w sekundach dla dzisiejszego dnia (uwzględniając bazowy limit oraz przyznane przez rodzica premie).
      */
     fun getTodayDailyLimitSeconds(): Long {
         val calendar = Calendar.getInstance().apply { timeInMillis = wallClock() }
         val dayOfWeek = calendar.get(Calendar.DAY_OF_WEEK)
         val isWeekend = (dayOfWeek == Calendar.SATURDAY || dayOfWeek == Calendar.SUNDAY)
-        val limitMinutes = if (isWeekend) policy.dailyLimitMinutesWeekend else policy.dailyLimitMinutesWeekday
-        return limitMinutes * 60L
+        val baseLimitMinutes = if (isWeekend) policy.dailyLimitMinutesWeekend else policy.dailyLimitMinutesWeekday
+        val totalMinutes = baseLimitMinutes + bonusMinutesToday
+        return totalMinutes * 60L
     }
 
-    fun getSessionLimitSeconds(): Long = policy.sessionLimitMinutes * 60L
+    fun getSessionLimitSeconds(): Long = (policy.sessionLimitMinutes + bonusMinutesToday) * 60L
+
+    fun getBonusMinutesToday(): Int = bonusMinutesToday
 
     /**
      * Zwraca pozostały czas (mniejszy z limitu dziennego i limitu sesji).
@@ -155,6 +178,16 @@ class SessionTimerEngine(
     fun getConsumedSecondsToday(): Long = consumedSecondsToday
 
     fun getSessionElapsedSeconds(): Long = sessionElapsedSeconds
+
+    /**
+     * Zwraca mapę czasu zużytego dziś przez poszczególne gry i aplikacje (w sekundach).
+     */
+    fun getAppUsageToday(): Map<String, Long> = appUsageToday.toMap()
+
+    fun recordManualAppUsage(packageName: String, seconds: Long) {
+        val curr = appUsageToday[packageName] ?: 0L
+        appUsageToday[packageName] = curr + seconds
+    }
 
     fun isTamperDetected(): Boolean = isTamperFlagged
 
@@ -175,11 +208,11 @@ class SessionTimerEngine(
 
     /**
      * Przyznanie dodatkowego czasu przez rodzica (np. +15 minut).
+     * Zwiększa łączny limit dzienny (oraz sesyjny) o podaną liczbę minut, dzięki czemu
+     * rodzic od razu widzi wzrost limitu dnia i ma pełną przejrzystość.
      */
     fun grantBonusMinutes(minutes: Int) {
-        val bonusSeconds = minutes * 60L
-        consumedSecondsToday = (consumedSecondsToday - bonusSeconds).coerceAtLeast(0L)
-        sessionElapsedSeconds = (sessionElapsedSeconds - bonusSeconds).coerceAtLeast(0L)
+        bonusMinutesToday += minutes
         lastMonotonicMark = monotonicClock()
         isSessionActive = true
         evaluateState()
@@ -215,7 +248,9 @@ class SessionTimerEngine(
             lastBootElapsedRealtime = monotonicClock(),
             epochDayNumber = currentDayCode.toLong(),
             isTamperSuspected = isTamperFlagged,
-            lastSavedTimestamp = wallClock()
+            lastSavedTimestamp = wallClock(),
+            appUsageToday = appUsageToday.toMap(),
+            bonusMinutesToday = bonusMinutesToday
         )
         onCheckpointSave(checkpoint)
     }
