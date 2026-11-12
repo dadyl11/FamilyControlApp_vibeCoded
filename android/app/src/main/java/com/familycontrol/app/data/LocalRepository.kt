@@ -57,8 +57,20 @@ class InMemoryLocalRepository : LocalRepository {
     private val _policyFlow = MutableStateFlow(ChildPolicy())
     override val policyFlow: StateFlow<ChildPolicy> = _policyFlow.asStateFlow()
 
+    private fun currentDayCode(): Long {
+        val cal = java.util.Calendar.getInstance()
+        val year = cal.get(java.util.Calendar.YEAR)
+        val month = cal.get(java.util.Calendar.MONTH) + 1
+        val day = cal.get(java.util.Calendar.DAY_OF_MONTH)
+        return (year * 10000 + month * 100 + day).toLong()
+    }
+
     private val _checkpointFlow = MutableStateFlow(
-        SessionCheckpoint(appUsageToday = initialSampleUsage, consumedSecondsToday = 2160L)
+        SessionCheckpoint(
+            consumedSecondsToday = 2160L,
+            epochDayNumber = currentDayCode(),
+            appUsageToday = initialSampleUsage
+        )
     )
     override val checkpointFlow: StateFlow<SessionCheckpoint> = _checkpointFlow.asStateFlow()
 
@@ -131,8 +143,12 @@ class InMemoryLocalRepository : LocalRepository {
             if (!checkpointJson.isNullOrBlank()) {
                 val obj = JSONObject(checkpointJson)
                 val consumedSec = obj.optLong("consumedSecondsToday", 0L)
+                val sessionSec = obj.optLong("sessionElapsedSeconds", 0L)
+                val lastBootRealtime = obj.optLong("lastBootElapsedRealtime", 0L)
+                val epochDay = obj.optLong("epochDayNumber", currentDayCode())
+                val tamperSuspected = obj.optBoolean("isTamperSuspected", false)
+                val savedTs = obj.optLong("lastSavedTimestamp", System.currentTimeMillis())
                 val bonusMins = obj.optInt("bonusMinutesToday", 0)
-                val dateIso = obj.optString("dateIso", "")
 
                 val usageMap = mutableMapOf<String, Long>()
                 val usageObj = obj.optJSONObject("appUsageToday")
@@ -146,9 +162,13 @@ class InMemoryLocalRepository : LocalRepository {
 
                 _checkpointFlow.value = SessionCheckpoint(
                     consumedSecondsToday = consumedSec,
-                    bonusMinutesToday = bonusMins,
-                    appUsageToday = if (usageMap.isNotEmpty()) usageMap else initialSampleUsage,
-                    dateIso = dateIso
+                    sessionElapsedSeconds = sessionSec,
+                    lastBootElapsedRealtime = lastBootRealtime,
+                    epochDayNumber = epochDay,
+                    isTamperSuspected = tamperSuspected,
+                    lastSavedTimestamp = savedTs,
+                    appUsageToday = usageMap,
+                    bonusMinutesToday = bonusMins
                 )
             }
 
@@ -161,7 +181,6 @@ class InMemoryLocalRepository : LocalRepository {
                     val obj = arr.getJSONObject(i)
                     events.add(
                         AuditEvent(
-                            id = obj.optString("id", java.util.UUID.randomUUID().toString()),
                             timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
                             eventType = obj.optString("eventType", "EVENT"),
                             details = obj.optString("details", "")
@@ -223,8 +242,12 @@ class InMemoryLocalRepository : LocalRepository {
             }
             val obj = JSONObject().apply {
                 put("consumedSecondsToday", checkpoint.consumedSecondsToday)
+                put("sessionElapsedSeconds", checkpoint.sessionElapsedSeconds)
+                put("lastBootElapsedRealtime", checkpoint.lastBootElapsedRealtime)
+                put("epochDayNumber", checkpoint.epochDayNumber)
+                put("isTamperSuspected", checkpoint.isTamperSuspected)
+                put("lastSavedTimestamp", checkpoint.lastSavedTimestamp)
                 put("bonusMinutesToday", checkpoint.bonusMinutesToday)
-                put("dateIso", checkpoint.dateIso)
                 put("appUsageToday", usageObj)
             }
             prefs.edit().putString("session_checkpoint_json", obj.toString()).apply()
@@ -239,7 +262,6 @@ class InMemoryLocalRepository : LocalRepository {
             val arr = JSONArray()
             for (ev in events.take(100)) {
                 val obj = JSONObject().apply {
-                    put("id", ev.id)
                     put("timestamp", ev.timestamp)
                     put("eventType", ev.eventType)
                     put("details", ev.details)
