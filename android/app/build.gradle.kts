@@ -12,8 +12,8 @@ android {
         applicationId = "com.familycontrol.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 20
-        versionName = "1.0.19-poc"
+        versionCode = 22
+        versionName = "1.0.21-poc"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

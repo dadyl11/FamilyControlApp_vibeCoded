@@ -41,6 +41,9 @@ class SessionTimerEngine(
     // Dodatkowy czas (premia) przyznany dzisiaj przez rodzica w minutach
     private var bonusMinutesToday: Int = policy.bonusMinutesToday
 
+    // Czy rodzic ręcznie wstrzymał odliczanie czasu (pauza PIN)
+    private var isPausedByParent: Boolean = policy.isPausedByParent
+
     // Ostatni znany dzień w formacie YYYYMMDD
     private var currentDayCode: Int = calculateDayCode(wallClock())
 
@@ -57,6 +60,7 @@ class SessionTimerEngine(
             consumedSecondsToday = checkpoint.consumedSecondsToday
             sessionElapsedSeconds = checkpoint.sessionElapsedSeconds
             bonusMinutesToday = checkpoint.bonusMinutesToday
+            isPausedByParent = checkpoint.isPausedByParent
             appUsageToday.clear()
             appUsageToday.putAll(checkpoint.appUsageToday)
         } else {
@@ -64,6 +68,7 @@ class SessionTimerEngine(
             consumedSecondsToday = 0L
             sessionElapsedSeconds = 0L
             bonusMinutesToday = 0
+            isPausedByParent = false
             appUsageToday.clear()
             currentDayCode = nowDayCode
         }
@@ -113,6 +118,14 @@ class SessionTimerEngine(
         val nowMonotonic = monotonicClock()
         val deltaMillis = nowMonotonic - lastMonotonicMark
 
+        // Czas odliczamy wyłącznie wtedy, gdy otwarta jest konkretna gra/aplikacja i rodzic nie włączył pauzy
+        if (activePackage.isNullOrBlank() || isPausedByParent) {
+            // Dziecko przebywa na pulpicie launchera lub rodzic wstrzymał czas:
+            // przesuwamy znacznik czasu, aby uniknąć skoku czasu po późniejszym otwarciu gry
+            lastMonotonicMark = nowMonotonic
+            return state
+        }
+
         if (deltaMillis >= 1000L) {
             val deltaSeconds = deltaMillis / 1000L
             consumedSecondsToday += deltaSeconds
@@ -120,10 +133,8 @@ class SessionTimerEngine(
             lastMonotonicMark += deltaSeconds * 1000L
 
             // Rejestracja czasu dla aktualnie otwartej gry / aplikacji
-            if (!activePackage.isNullOrBlank()) {
-                val currentAppTime = appUsageToday[activePackage] ?: 0L
-                appUsageToday[activePackage] = currentAppTime + deltaSeconds
-            }
+            val currentAppTime = appUsageToday[activePackage] ?: 0L
+            appUsageToday[activePackage] = currentAppTime + deltaSeconds
 
             // Sprawdzenie zmiany dnia
             val today = calculateDayCode(wallClock())
@@ -207,17 +218,36 @@ class SessionTimerEngine(
     }
 
     /**
-     * Przyznanie dodatkowego czasu przez rodzica (np. +15 minut).
-     * Zwiększa łączny limit dzienny (oraz sesyjny) o podaną liczbę minut, dzięki czemu
-     * rodzic od razu widzi wzrost limitu dnia i ma pełną przejrzystość.
+     * Przyznanie lub odjęcie dodatkowego czasu przez rodzica (np. +1 min, -1 min, +15 min).
+     * Zwiększa lub zmniejsza łączny limit dzienny (oraz sesyjny) o podaną liczbę minut.
+     * Wartość premii nie może spaść poniżej 0.
      */
     fun grantBonusMinutes(minutes: Int) {
-        bonusMinutesToday += minutes
+        bonusMinutesToday = (bonusMinutesToday + minutes).coerceAtLeast(0)
         lastMonotonicMark = monotonicClock()
         isSessionActive = true
         evaluateState()
         triggerCheckpoint()
     }
+
+    /**
+     * Bezpośrednie ustawienie łącznego czasu premii w minutach (np. wpisanie dokładnej liczby godzin i minut).
+     */
+    fun setBonusMinutesToday(minutes: Int) {
+        bonusMinutesToday = minutes.coerceAtLeast(0)
+        lastMonotonicMark = monotonicClock()
+        isSessionActive = true
+        evaluateState()
+        triggerCheckpoint()
+    }
+
+    fun setPausedByParent(paused: Boolean) {
+        isPausedByParent = paused
+        lastMonotonicMark = monotonicClock()
+        triggerCheckpoint()
+    }
+
+    fun isPausedByParent(): Boolean = isPausedByParent
 
     private fun evaluateState() {
         val remaining = getRemainingSeconds()
@@ -250,7 +280,8 @@ class SessionTimerEngine(
             isTamperSuspected = isTamperFlagged,
             lastSavedTimestamp = wallClock(),
             appUsageToday = appUsageToday.toMap(),
-            bonusMinutesToday = bonusMinutesToday
+            bonusMinutesToday = bonusMinutesToday,
+            isPausedByParent = isPausedByParent
         )
         onCheckpointSave(checkpoint)
     }

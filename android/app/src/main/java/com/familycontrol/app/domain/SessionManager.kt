@@ -37,6 +37,9 @@ object SessionManager {
     private val _appUsageToday = MutableStateFlow<Map<String, Long>>(emptyMap())
     val appUsageToday: StateFlow<Map<String, Long>> = _appUsageToday.asStateFlow()
 
+    private val _isPausedByParent = MutableStateFlow(false)
+    val isPausedByParent: StateFlow<Boolean> = _isPausedByParent.asStateFlow()
+
     fun setActiveAppPackage(packageName: String?) {
         activePackageName = packageName
     }
@@ -59,6 +62,7 @@ object SessionManager {
 
         // Załaduj stan z punktu kontrolnego repozytorium (odporność na restarty i stan początkowy)
         timerEngine.restoreFromCheckpoint(repository.checkpointFlow.value)
+        _isPausedByParent.value = timerEngine.isPausedByParent()
 
         // Rozpoczęcie sesji dziecka
         timerEngine.startOrResumeSession()
@@ -72,6 +76,7 @@ object SessionManager {
                 timerEngine.updatePolicy(newPolicy)
                 _currentState.value = timerEngine.getCurrentState()
                 _remainingSeconds.value = timerEngine.getRemainingSeconds()
+                _isPausedByParent.value = timerEngine.isPausedByParent()
             }
         }
 
@@ -91,9 +96,32 @@ object SessionManager {
         return state
     }
 
+    fun setPausedByParent(paused: Boolean) {
+        if (!isInitialized) return
+        timerEngine.setPausedByParent(paused)
+        _isPausedByParent.value = paused
+        val currentPolicy = repository.policyFlow.value
+        scope.launch {
+            repository.updatePolicy(currentPolicy.copy(isPausedByParent = paused))
+        }
+    }
+
     fun grantBonusMinutes(minutes: Int) {
         if (!isInitialized) return
         timerEngine.grantBonusMinutes(minutes)
+        timerEngine.startOrResumeSession()
+        _currentState.value = timerEngine.getCurrentState()
+        _remainingSeconds.value = timerEngine.getRemainingSeconds()
+        // Synchronizacja z repozytorium polityki
+        val currentPolicy = repository.policyFlow.value
+        scope.launch {
+            repository.updatePolicy(currentPolicy.copy(bonusMinutesToday = timerEngine.getBonusMinutesToday()))
+        }
+    }
+
+    fun setBonusMinutesToday(minutes: Int) {
+        if (!isInitialized) return
+        timerEngine.setBonusMinutesToday(minutes)
         timerEngine.startOrResumeSession()
         _currentState.value = timerEngine.getCurrentState()
         _remainingSeconds.value = timerEngine.getRemainingSeconds()

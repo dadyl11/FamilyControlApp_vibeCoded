@@ -17,6 +17,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import com.familycontrol.app.model.AllowedApp
 import com.familycontrol.app.model.AuditEvent
 import com.familycontrol.app.model.ChildPolicy
@@ -31,10 +34,13 @@ fun ParentConfigScreen(
     initialTab: Int = 0,
     isDefaultLauncher: Boolean = true,
     isOverlayGranted: Boolean = true,
+    isPausedByParent: Boolean = false,
     onUpdatePolicy: (ChildPolicy) -> Unit,
     onToggleApp: (String, Boolean) -> Unit,
     onAddCustomApp: (AllowedApp) -> Unit = {},
     onGrantBonusMinutes: (Int) -> Unit,
+    onSetBonusMinutes: (Int) -> Unit = { onGrantBonusMinutes(it - policy.bonusMinutesToday) },
+    onTogglePause: (Boolean) -> Unit = {},
     onReturnToKidsMode: () -> Unit,
     onExitToAndroidSystemHome: () -> Unit,
     onRequestSetDefaultLauncher: () -> Unit = {},
@@ -184,7 +190,7 @@ fun ParentConfigScreen(
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = "Przyznano dzisiaj premię: +$bonusMins min do limitu dziennego",
+                                            text = "Przyznano dzisiaj premię: +${formatMinutesAsHoursMinutes(bonusMins)} (+$bonusMins min) do limitu dziennego",
                                             color = Color(0xFF6EE7B7),
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold
@@ -207,74 +213,172 @@ fun ParentConfigScreen(
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
 
-                            Text("Szybkie przedłużenie czasu (zwiększa limit dzienny):", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            // Sekcja: Pauza rodzicielska (zamrożenie odliczania)
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (isPausedByParent) Color(0xFF78350F).copy(alpha = 0.8f) else Color(0xFF0F172A).copy(alpha = 0.8f)
+                                ),
+                                border = if (isPausedByParent) androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF59E0B)) else null
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = if (isPausedByParent) Icons.Default.PauseCircle else Icons.Default.PlayCircle,
+                                            contentDescription = null,
+                                            tint = if (isPausedByParent) Color(0xFFFBBF24) else Color(0xFF38BDF8),
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column {
+                                            Text(
+                                                text = if (isPausedByParent) "Czas wstrzymany (Pauza aktywna)" else "Odliczanie czasu aktywne",
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp
+                                            )
+                                            Text(
+                                                text = if (isPausedByParent) "Licznik zamrożony dla dziecka (nie ubywa nawet w grze)." else "Licznik odlicza sekundy wyłącznie podczas gry.",
+                                                color = Color(0xFF94A3B8),
+                                                fontSize = 11.sp
+                                            )
+                                        }
+                                    }
+                                    Switch(
+                                        checked = isPausedByParent,
+                                        onCheckedChange = { onTogglePause(it) }
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            Text("Premia czasowa i szybkie przedłużenie:", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text("Dodaj/odejmij szybkimi przyciskami lub wpisz dokładną liczbę godzin i minut.", color = Color(0xFF94A3B8), fontSize = 11.sp)
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.padding(top = 8.dp)
                             ) {
                                 Button(
+                                    onClick = { onGrantBonusMinutes(-1) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF475569)),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                ) { Text("-1 min", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                                Button(
+                                    onClick = { onGrantBonusMinutes(1) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669)),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                ) { Text("+1 min", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                                Button(
                                     onClick = { onGrantBonusMinutes(15) },
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669)),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                                 ) { Text("+15 min", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                                 Button(
                                     onClick = { onGrantBonusMinutes(30) },
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669)),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                                 ) { Text("+30 min", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                                 Button(
                                     onClick = { onGrantBonusMinutes(60) },
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669)),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                                 ) { Text("+1h", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                             }
 
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            // Dokładne wpisanie premii czasowej (godziny i minuty)
+                            ExactBonusTimeInputRow(
+                                currentBonusMinutes = bonusMins,
+                                onSetExactBonus = { totalMins -> onSetBonusMinutes(totalMins) },
+                                onAddExactBonus = { deltaMins -> onGrantBonusMinutes(deltaMins) }
+                            )
+
                             HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp), color = Color(0xFF334155))
 
-                            val weekdayTotal = weekdayMinutes.toInt() + bonusMins
-                            Text("Limit dzienny pon-pt: ${weekdayMinutes.toInt()} min ${if (bonusMins > 0) "(+$bonusMins min premii = $weekdayTotal min)" else ""}", color = Color.White, fontSize = 13.sp)
+                            val weekdayInt = weekdayMinutes.toInt()
+                            val weekdayTotal = weekdayInt + bonusMins
+                            Text(
+                                text = "Limit dzienny pon-pt: ${formatMinutesAsHoursMinutes(weekdayInt)} ($weekdayInt min)" +
+                                    if (bonusMins > 0) " (+${formatMinutesAsHoursMinutes(bonusMins)} premii = ${formatMinutesAsHoursMinutes(weekdayTotal)})" else "",
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
                             Slider(
-                                value = weekdayMinutes,
-                                onValueChange = { weekdayMinutes = it },
+                                value = weekdayMinutes.coerceIn(15f, 360f),
+                                onValueChange = { weekdayMinutes = kotlin.math.round(it) },
                                 onValueChangeFinished = {
                                     onUpdatePolicy(policy.copy(dailyLimitMinutesWeekday = weekdayMinutes.toInt()))
                                 },
-                                valueRange = 15f..180f,
-                                steps = 10
+                                valueRange = 15f..360f
+                            )
+                            ExactTimeInputRow(
+                                totalMinutes = weekdayInt,
+                                minMinutes = 1,
+                                maxMinutes = 1440,
+                                onApplyMinutes = { newMins ->
+                                    weekdayMinutes = newMins.toFloat()
+                                    onUpdatePolicy(policy.copy(dailyLimitMinutesWeekday = newMins))
+                                }
                             )
 
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(14.dp))
 
-                            val weekendTotal = weekendMinutes.toInt() + bonusMins
-                            Text("Limit dzienny weekend: ${weekendMinutes.toInt()} min ${if (bonusMins > 0) "(+$bonusMins min premii = $weekendTotal min)" else ""}", color = Color.White, fontSize = 13.sp)
+                            val weekendInt = weekendMinutes.toInt()
+                            val weekendTotal = weekendInt + bonusMins
+                            Text(
+                                text = "Limit dzienny weekend: ${formatMinutesAsHoursMinutes(weekendInt)} ($weekendInt min)" +
+                                    if (bonusMins > 0) " (+${formatMinutesAsHoursMinutes(bonusMins)} premii = ${formatMinutesAsHoursMinutes(weekendTotal)})" else "",
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
                             Slider(
-                                value = weekendMinutes,
-                                onValueChange = { weekendMinutes = it },
+                                value = weekendMinutes.coerceIn(30f, 480f),
+                                onValueChange = { weekendMinutes = kotlin.math.round(it) },
                                 onValueChangeFinished = {
                                     onUpdatePolicy(policy.copy(dailyLimitMinutesWeekend = weekendMinutes.toInt()))
                                 },
-                                valueRange = 30f..300f,
-                                steps = 8
+                                valueRange = 30f..480f
+                            )
+                            ExactTimeInputRow(
+                                totalMinutes = weekendInt,
+                                minMinutes = 1,
+                                maxMinutes = 1440,
+                                onApplyMinutes = { newMins ->
+                                    weekendMinutes = newMins.toFloat()
+                                    onUpdatePolicy(policy.copy(dailyLimitMinutesWeekend = newMins))
+                                }
                             )
 
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(14.dp))
 
+                            val sessionInt = sessionMinutes.toInt()
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    "Maksymalna pojedyncza sesja: ${sessionMinutes.toInt()} min (krok: 1 min)",
+                                    "Maksymalna pojedyncza sesja: ${formatMinutesAsHoursMinutes(sessionInt)} ($sessionInt min)",
                                     color = Color.White,
-                                    fontSize = 13.sp
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     OutlinedButton(
                                         onClick = {
-                                            val newVal = (sessionMinutes - 1f).coerceIn(1f, 180f)
+                                            val newVal = (sessionMinutes - 1f).coerceIn(1f, 1440f)
                                             sessionMinutes = newVal
                                             onUpdatePolicy(policy.copy(sessionLimitMinutes = newVal.toInt()))
                                         },
@@ -285,7 +389,7 @@ fun ParentConfigScreen(
                                     }
                                     OutlinedButton(
                                         onClick = {
-                                            val newVal = (sessionMinutes + 1f).coerceIn(1f, 180f)
+                                            val newVal = (sessionMinutes + 1f).coerceIn(1f, 1440f)
                                             sessionMinutes = newVal
                                             onUpdatePolicy(policy.copy(sessionLimitMinutes = newVal.toInt()))
                                         },
@@ -297,14 +401,23 @@ fun ParentConfigScreen(
                                 }
                             }
                             Slider(
-                                value = sessionMinutes,
+                                value = sessionMinutes.coerceIn(1f, 240f),
                                 onValueChange = {
                                     sessionMinutes = kotlin.math.round(it)
                                 },
                                 onValueChangeFinished = {
                                     onUpdatePolicy(policy.copy(sessionLimitMinutes = sessionMinutes.toInt()))
                                 },
-                                valueRange = 1f..120f
+                                valueRange = 1f..240f
+                            )
+                            ExactTimeInputRow(
+                                totalMinutes = sessionInt,
+                                minMinutes = 1,
+                                maxMinutes = 1440,
+                                onApplyMinutes = { newMins ->
+                                    sessionMinutes = newMins.toFloat()
+                                    onUpdatePolicy(policy.copy(sessionLimitMinutes = newMins))
+                                }
                             )
 
                             HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp), color = Color(0xFF334155))
@@ -1186,4 +1299,193 @@ fun ParentConfigScreen(
         )
     }
 }
+
+private fun formatMinutesAsHoursMinutes(totalMinutes: Int): String {
+    val h = totalMinutes / 60
+    val m = totalMinutes % 60
+    return when {
+        h > 0 && m > 0 -> "${h}h ${m}m"
+        h > 0 -> "${h}h"
+        else -> "${m}m"
+    }
+}
+
+@Composable
+private fun ExactTimeInputRow(
+    totalMinutes: Int,
+    minMinutes: Int,
+    maxMinutes: Int,
+    onApplyMinutes: (Int) -> Unit
+) {
+    var hoursText by remember(totalMinutes) { mutableStateOf((totalMinutes / 60).toString()) }
+    var minsText by remember(totalMinutes) { mutableStateOf((totalMinutes % 60).toString()) }
+
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("Dokładnie:", color = Color(0xFF94A3B8), fontSize = 11.sp)
+        OutlinedTextField(
+            value = hoursText,
+            onValueChange = { raw ->
+                val filtered = raw.filter { it.isDigit() }.take(2)
+                hoursText = filtered
+            },
+            label = { Text("Godz.", fontSize = 10.sp) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            textStyle = LocalTextStyle.current.copy(fontSize = 13.sp, textAlign = TextAlign.Center, color = Color.White),
+            modifier = Modifier.width(74.dp),
+            shape = RoundedCornerShape(10.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = Color(0xFF38BDF8),
+                unfocusedBorderColor = Color(0xFF334155),
+                focusedLabelColor = Color(0xFF38BDF8),
+                unfocusedLabelColor = Color(0xFF94A3B8)
+            )
+        )
+        OutlinedTextField(
+            value = minsText,
+            onValueChange = { raw ->
+                val filtered = raw.filter { it.isDigit() }.take(2)
+                minsText = filtered
+            },
+            label = { Text("Min.", fontSize = 10.sp) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            textStyle = LocalTextStyle.current.copy(fontSize = 13.sp, textAlign = TextAlign.Center, color = Color.White),
+            modifier = Modifier.width(74.dp),
+            shape = RoundedCornerShape(10.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = Color(0xFF38BDF8),
+                unfocusedBorderColor = Color(0xFF334155),
+                focusedLabelColor = Color(0xFF38BDF8),
+                unfocusedLabelColor = Color(0xFF94A3B8)
+            )
+        )
+        Button(
+            onClick = {
+                val h = hoursText.toIntOrNull() ?: 0
+                val m = minsText.toIntOrNull() ?: 0
+                val computed = (h * 60 + m).coerceIn(minMinutes, maxMinutes)
+                hoursText = (computed / 60).toString()
+                minsText = (computed % 60).toString()
+                onApplyMinutes(computed)
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+            shape = RoundedCornerShape(10.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+            Text("Ustaw", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun ExactBonusTimeInputRow(
+    currentBonusMinutes: Int,
+    onSetExactBonus: (Int) -> Unit,
+    onAddExactBonus: (Int) -> Unit
+) {
+    var hoursText by remember(currentBonusMinutes) { mutableStateOf((currentBonusMinutes / 60).toString()) }
+    var minsText by remember(currentBonusMinutes) { mutableStateOf((currentBonusMinutes % 60).toString()) }
+
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = Color(0xFF0F172A).copy(alpha = 0.65f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF334155)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Dokładna premia (godz. i min.):",
+                    color = Color(0xFFCBD5E1),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                if (currentBonusMinutes > 0) {
+                    TextButton(
+                        onClick = { onSetExactBonus(0) },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        modifier = Modifier.height(24.dp)
+                    ) {
+                        Text("Wyzeruj (0m)", fontSize = 11.sp, color = Color(0xFFF87171))
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = hoursText,
+                    onValueChange = { raw -> hoursText = raw.filter { it.isDigit() }.take(2) },
+                    label = { Text("Godz.", fontSize = 10.sp) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    textStyle = LocalTextStyle.current.copy(fontSize = 13.sp, textAlign = TextAlign.Center, color = Color.White),
+                    modifier = Modifier.width(68.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Color(0xFF10B981),
+                        unfocusedBorderColor = Color(0xFF334155),
+                        focusedLabelColor = Color(0xFF34D399),
+                        unfocusedLabelColor = Color(0xFF94A3B8)
+                    )
+                )
+                OutlinedTextField(
+                    value = minsText,
+                    onValueChange = { raw -> minsText = raw.filter { it.isDigit() }.take(2) },
+                    label = { Text("Min.", fontSize = 10.sp) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    textStyle = LocalTextStyle.current.copy(fontSize = 13.sp, textAlign = TextAlign.Center, color = Color.White),
+                    modifier = Modifier.width(68.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Color(0xFF10B981),
+                        unfocusedBorderColor = Color(0xFF334155),
+                        focusedLabelColor = Color(0xFF34D399),
+                        unfocusedLabelColor = Color(0xFF94A3B8)
+                    )
+                )
+                Button(
+                    onClick = {
+                        val h = hoursText.toIntOrNull() ?: 0
+                        val m = minsText.toIntOrNull() ?: 0
+                        val total = (h * 60 + m).coerceIn(0, 1440)
+                        onSetExactBonus(total)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                ) {
+                    Text("Ustaw", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Button(
+                    onClick = {
+                        val h = hoursText.toIntOrNull() ?: 0
+                        val m = minsText.toIntOrNull() ?: 0
+                        val delta = (h * 60 + m).coerceIn(0, 1440)
+                        if (delta > 0) onAddExactBonus(delta)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669)),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                ) {
+                    Text("+ Dodaj", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
 

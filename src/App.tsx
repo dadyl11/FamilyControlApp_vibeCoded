@@ -194,6 +194,159 @@ const INITIAL_POLICY: ChildPolicy = {
   voiceExpiredMessage: 'Koniec czasu na gry! Ekran został zablokowany.',
 };
 
+function formatMinutesHM(totalMinutes: number): string {
+  const h = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
+  if (h > 0 && m > 0) return `${h}h ${m}m`;
+  if (h > 0) return `${h}h`;
+  return `${m}m`;
+}
+
+function ExactTimeInput({
+  totalMinutes,
+  minMinutes,
+  maxMinutes,
+  onApply,
+}: {
+  totalMinutes: number;
+  minMinutes: number;
+  maxMinutes: number;
+  onApply: (minutes: number) => void;
+}) {
+  const [hoursStr, setHoursStr] = useState<string>(String(Math.floor(totalMinutes / 60)));
+  const [minsStr, setMinsStr] = useState<string>(String(totalMinutes % 60));
+
+  useEffect(() => {
+    setHoursStr(String(Math.floor(totalMinutes / 60)));
+    setMinsStr(String(totalMinutes % 60));
+  }, [totalMinutes]);
+
+  const handleApply = () => {
+    const h = parseInt(hoursStr || '0', 10) || 0;
+    const m = parseInt(minsStr || '0', 10) || 0;
+    const next = Math.min(maxMinutes, Math.max(minMinutes, h * 60 + m));
+    setHoursStr(String(Math.floor(next / 60)));
+    setMinsStr(String(next % 60));
+    onApply(next);
+  };
+
+  return (
+    <div className="mt-2 pt-2 border-t border-slate-700/50 flex items-center gap-1.5 flex-wrap">
+      <span className="text-[10px] text-slate-400 mr-0.5">Dokładnie:</span>
+      <div className="flex items-center gap-1">
+        <input
+          type="number"
+          min={0}
+          max={24}
+          value={hoursStr}
+          onChange={(e) => setHoursStr(e.target.value.replace(/\D/g, '').slice(0, 2))}
+          className="w-11 bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-xs text-white font-mono text-center focus:outline-none focus:border-sky-500"
+          aria-label="Godziny"
+        />
+        <span className="text-[10px] text-slate-400">h</span>
+      </div>
+      <div className="flex items-center gap-1">
+        <input
+          type="number"
+          min={0}
+          max={59}
+          value={minsStr}
+          onChange={(e) => setMinsStr(e.target.value.replace(/\D/g, '').slice(0, 2))}
+          className="w-11 bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-xs text-white font-mono text-center focus:outline-none focus:border-sky-500"
+          aria-label="Minuty"
+        />
+        <span className="text-[10px] text-slate-400">m</span>
+      </div>
+      <button
+        type="button"
+        onClick={handleApply}
+        className="ml-auto px-2 py-0.5 text-[11px] bg-sky-600 hover:bg-sky-500 text-white rounded font-semibold transition-colors"
+      >
+        Ustaw
+      </button>
+    </div>
+  );
+}
+
+function ExactBonusInput({
+  bonusMinutes,
+  onSetExact,
+  onAddExact,
+}: {
+  bonusMinutes: number;
+  onSetExact: (minutes: number) => void;
+  onAddExact: (deltaMinutes: number) => void;
+}) {
+  const [hoursStr, setHoursStr] = useState<string>(String(Math.floor(bonusMinutes / 60)));
+  const [minsStr, setMinsStr] = useState<string>(String(bonusMinutes % 60));
+
+  useEffect(() => {
+    setHoursStr(String(Math.floor(bonusMinutes / 60)));
+    setMinsStr(String(bonusMinutes % 60));
+  }, [bonusMinutes]);
+
+  const parseTotal = () => {
+    const h = parseInt(hoursStr || '0', 10) || 0;
+    const m = parseInt(minsStr || '0', 10) || 0;
+    return Math.min(1440, Math.max(0, h * 60 + m));
+  };
+
+  return (
+    <div className="mt-3 p-3 bg-slate-800/60 border border-slate-700/60 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div className="flex items-center gap-2">
+        <Clock className="w-4 h-4 text-emerald-400 shrink-0" />
+        <div>
+          <span className="font-semibold text-slate-200 block">Dokładna premia czasowa (godz. i min.)</span>
+          <span className="text-[10px] text-slate-400">Ustaw dokładną wartość premii lub dopisz kolejne godziny i minuty</span>
+        </div>
+      </div>
+      <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="flex items-center gap-1">
+          <input
+            type="number"
+            min={0}
+            max={24}
+            value={hoursStr}
+            onChange={(e) => setHoursStr(e.target.value.replace(/\D/g, '').slice(0, 2))}
+            className="w-12 bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1 text-xs text-white font-mono text-center focus:outline-none focus:border-emerald-500"
+            aria-label="Godziny premii"
+          />
+          <span className="text-[11px] text-slate-400">godz.</span>
+        </div>
+        <div className="flex items-center gap-1">
+          <input
+            type="number"
+            min={0}
+            max={59}
+            value={minsStr}
+            onChange={(e) => setMinsStr(e.target.value.replace(/\D/g, '').slice(0, 2))}
+            className="w-12 bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1 text-xs text-white font-mono text-center focus:outline-none focus:border-emerald-500"
+            aria-label="Minuty premii"
+          />
+          <span className="text-[11px] text-slate-400">min.</span>
+        </div>
+        <button
+          type="button"
+          onClick={() => onSetExact(parseTotal())}
+          className="px-2.5 py-1 bg-sky-600 hover:bg-sky-500 text-white rounded-lg font-semibold transition-colors"
+        >
+          Ustaw
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const delta = parseTotal();
+            if (delta > 0) onAddExact(delta);
+          }}
+          className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg font-semibold transition-colors"
+        >
+          + Dodaj
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   // --- ZEGAR I SYMULACJA SILNIKA MONOTONICZNEGO ---
   const [speedMultiplier, setSpeedMultiplier] = useState<number>(1);
@@ -258,6 +411,18 @@ export default function App() {
   const [blockedAppAttempt, setBlockedAppAttempt] = useState<AllowedApp | null>(null);
   const [pendingUnlockApp, setPendingUnlockApp] = useState<AllowedApp | null>(null);
   const [appSearchQuery, setAppSearchQuery] = useState<string>('');
+
+  // Flaga pauzy rodzicielskiej (zamrożenie odliczania czasu, wymagany PIN)
+  const [isTimerPausedByParent, setIsTimerPausedByParent] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('family_control_paused_v2');
+        if (saved) return saved === 'true';
+      } catch (e) {}
+    }
+    return false;
+  });
+  const [pendingPauseToggle, setPendingPauseToggle] = useState<boolean>(false);
 
   // Formularz dodawania własnej aplikacji
   const [showAddAppModal, setShowAddAppModal] = useState<boolean>(false);
@@ -347,6 +512,14 @@ export default function App() {
     }
   }, [consumedSecondsToday]);
 
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('family_control_paused_v2', String(isTimerPausedByParent));
+      } catch (e) {}
+    }
+  }, [isTimerPausedByParent]);
+
   // --- WIDOK ZAKŁADEK GŁÓWNYCH ---
   const [mainView, setMainView] = useState<'simulator' | 'feasibility' | 'adr' | 'tests'>('simulator');
   const [recentsOverlayOpen, setRecentsOverlayOpen] = useState<boolean>(false);
@@ -391,8 +564,14 @@ export default function App() {
       // Odliczanie czasu pracy systemu (monotoniczny uptime)
       setMonotonicUptimeSeconds((prev) => prev + speedMultiplier);
 
-      // Odliczanie sesji dziecka, gdy nie jesteśmy w trybie rodzica
-      if (sessionState !== 'PARENT_MODE') {
+      // Odliczanie sesji dziecka: TYLKO w aktywnej grze/aplikacji i gdy NIE ma pauzy rodzica
+      const isTimerCounting =
+        sessionState !== 'PARENT_MODE' &&
+        sessionState !== 'TIME_EXPIRED' &&
+        activeApp !== null &&
+        !isTimerPausedByParent;
+
+      if (isTimerCounting) {
         setConsumedSecondsToday((prev) => {
           const next = prev + speedMultiplier;
           // Automatyczny zapis punktu kontrolnego co 30 sekund
@@ -405,17 +584,15 @@ export default function App() {
         setCurrentSessionSeconds((prev) => prev + speedMultiplier);
 
         // Zliczanie czasu spędzonego w aktualnie uruchomionej grze/aplikacji
-        if (activeApp) {
-          setAppUsageToday((prev) => ({
-            ...prev,
-            [activeApp.id]: (prev[activeApp.id] || 0) + speedMultiplier,
-          }));
-        }
+        setAppUsageToday((prev) => ({
+          ...prev,
+          [activeApp.id]: (prev[activeApp.id] || 0) + speedMultiplier,
+        }));
       }
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [isSimulationPaused, speedMultiplier, sessionState, lastCheckpointSeconds, activeApp]);
+  }, [isSimulationPaused, speedMultiplier, sessionState, lastCheckpointSeconds, activeApp, isTimerPausedByParent]);
 
   // Ewaluacja stanów sesji (ACTIVE -> WARNING -> TIME_EXPIRED)
   useEffect(() => {
@@ -466,6 +643,25 @@ export default function App() {
 
   const verifyPin = (code: string) => {
     if (code === parentPin) {
+      // Jeśli PIN był wpisywany w celu wstrzymania lub wznowienia czasu
+      if (pendingPauseToggle) {
+        const nextPaused = !isTimerPausedByParent;
+        setIsTimerPausedByParent(nextPaused);
+        addLog(
+          'PARENT_PAUSE_TOGGLED',
+          nextPaused
+            ? 'Rodzic wstrzymał odliczanie czasu (pauza PIN aktywna).'
+            : 'Rodzic wznowił odliczanie czasu (pauza PIN wyłączona).',
+          'info'
+        );
+        setPendingPauseToggle(false);
+        setShowPinModal(false);
+        setPinInput('');
+        setFailedPinAttempts(0);
+        setPinErrorMessage(null);
+        return;
+      }
+
       // Jeśli PIN był wpisywany w celu odblokowania konkretnej aplikacji
       if (pendingUnlockApp) {
         setApps(
@@ -725,6 +921,16 @@ export default function App() {
                       <span className="text-[10px] text-sky-400 font-sans">Profil Dziecka (Współdzielony)</span>
                     </div>
                     <div className="flex items-center gap-3">
+                      {isTimerPausedByParent && (
+                        <span className="text-amber-400 flex items-center gap-1 font-sans text-[10px] bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/30">
+                          <Pause className="w-2.5 h-2.5" /> Pauza (PIN)
+                        </span>
+                      )}
+                      {!activeApp && !isTimerPausedByParent && sessionState !== 'PARENT_MODE' && sessionState !== 'TIME_EXPIRED' && (
+                        <span className="text-sky-300 flex items-center gap-1 font-sans text-[10px] bg-sky-500/10 px-1.5 py-0.5 rounded border border-sky-500/30">
+                          Pulpit (Zatrzymany)
+                        </span>
+                      )}
                       {sessionState === 'WARNING' && (
                         <span className="text-amber-400 flex items-center gap-1 font-sans text-[10px]">
                           <AlertTriangle className="w-3 h-3" /> Kończy się czas!
@@ -799,7 +1005,34 @@ export default function App() {
                               Lokalna kontrola na współdzielonym tablecie domowym
                             </p>
                           </div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <button
+                              onClick={() => {
+                                setPolicy((prev) => ({
+                                  ...prev,
+                                  bonusMinutesToday: Math.max(0, (prev.bonusMinutesToday || 0) - 1),
+                                }));
+                                addLog('BONUS_TIME', `Rodzic odjął -1 minutę premii (aktualna premia: ${Math.max(0, (policy.bonusMinutesToday || 0) - 1)}m).`, 'info');
+                              }}
+                              disabled={(policy.bonusMinutesToday || 0) <= 0}
+                              className="px-2 py-1 text-xs bg-slate-800 text-slate-300 border border-slate-700 rounded-lg hover:bg-slate-700 font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
+                              title="Zmniejsz premię o 1 minutę"
+                            >
+                              -1 min
+                            </button>
+                            <button
+                              onClick={() => {
+                                setPolicy((prev) => ({
+                                  ...prev,
+                                  bonusMinutesToday: (prev.bonusMinutesToday || 0) + 1,
+                                }));
+                                addLog('BONUS_TIME', `Rodzic przyznał dziecku +1 minutę premii (Limit na dziś wzrósł o 1m).`, 'info');
+                              }}
+                              className="px-2 py-1 text-xs bg-emerald-600/30 text-emerald-200 border border-emerald-500/40 rounded-lg hover:bg-emerald-600/50 font-semibold"
+                              title="Dodaj 1 minutę premii"
+                            >
+                              +1 min
+                            </button>
                             <button
                               onClick={() => {
                                 setPolicy((prev) => ({
@@ -810,7 +1043,7 @@ export default function App() {
                               }}
                               className="px-2.5 py-1 text-xs bg-emerald-600/30 text-emerald-200 border border-emerald-500/40 rounded-lg hover:bg-emerald-600/50 font-semibold"
                             >
-                              +15 min premii
+                              +15 min
                             </button>
                             <button
                               onClick={() => {
@@ -822,23 +1055,116 @@ export default function App() {
                               }}
                               className="px-2.5 py-1 text-xs bg-emerald-600/30 text-emerald-200 border border-emerald-500/40 rounded-lg hover:bg-emerald-600/50 font-semibold"
                             >
-                              +30 min premii
+                              +30 min
+                            </button>
+                            <button
+                              onClick={() => {
+                                setPolicy((prev) => ({
+                                  ...prev,
+                                  bonusMinutesToday: (prev.bonusMinutesToday || 0) + 60,
+                                }));
+                                addLog('BONUS_TIME', `Rodzic przyznał dziecku +1 godzinę premii (Limit na dziś wzrósł o 60m).`, 'info');
+                              }}
+                              className="px-2.5 py-1 text-xs bg-emerald-600/30 text-emerald-200 border border-emerald-500/40 rounded-lg hover:bg-emerald-600/50 font-semibold"
+                            >
+                              +1h
                             </button>
                             <button
                               onClick={() => setSessionState('ACTIVE')}
-                              className="px-3 py-1 text-xs bg-sky-600 text-white rounded-lg hover:bg-sky-500 font-semibold"
+                              className="px-3 py-1 text-xs bg-sky-600 text-white rounded-lg hover:bg-sky-500 font-semibold ml-1"
                             >
                               Wróć do pulpitu dziecka
                             </button>
                           </div>
                         </div>
 
+                        {/* Karta pauzy rodzicielskiej */}
+                        <div className={`mt-3 p-3.5 rounded-xl border flex items-center justify-between transition-colors ${
+                          isTimerPausedByParent
+                            ? 'bg-amber-950/40 border-amber-500/50'
+                            : 'bg-slate-800/60 border-slate-700/60'
+                        }`}>
+                          <div className="flex items-center gap-3">
+                            <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                              isTimerPausedByParent
+                                ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
+                                : 'bg-slate-700/60 text-slate-400 border border-slate-600/40'
+                            }`}>
+                              {isTimerPausedByParent ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5" />}
+                            </div>
+                            <div>
+                              <div className="text-xs font-bold text-white flex items-center gap-2">
+                                <span>Pauza Rodzicielska (Wstrzymanie licznika czasu)</span>
+                                {isTimerPausedByParent ? (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono font-semibold">
+                                    Czas Zatrzymany
+                                  </span>
+                                ) : (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono font-semibold">
+                                    Aktywny (Czas leci w grze)
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-slate-400 mt-0.5">
+                                Gdy wstrzymasz czas, licznik sesji i limit dzienny dziecka nie będą upływać. Na pulpicie dziecka licznik zatrzymuje się automatycznie.
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextPaused = !isTimerPausedByParent;
+                              setIsTimerPausedByParent(nextPaused);
+                              addLog(
+                                'PARENT_PAUSE_TOGGLED',
+                                nextPaused
+                                  ? 'Rodzic zatrzymał odliczanie czasu sesji w panelu rodzica.'
+                                  : 'Rodzic wznowił odliczanie czasu sesji w panelu rodzica.',
+                                'info'
+                              );
+                            }}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 transition-all ${
+                              isTimerPausedByParent
+                                ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                                : 'bg-amber-600 hover:bg-amber-500 text-white'
+                            }`}
+                          >
+                            {isTimerPausedByParent ? '▶ Wznów czas' : '⏸ Wstrzymaj czas'}
+                          </button>
+                        </div>
+
+                        {/* Dokładna premia czasowa (godziny i minuty) */}
+                        <ExactBonusInput
+                          bonusMinutes={policy.bonusMinutesToday || 0}
+                          onSetExact={(mins) => {
+                            setPolicy((prev) => ({ ...prev, bonusMinutesToday: mins }));
+                            addLog(
+                              'BONUS_TIME',
+                              `Rodzic ustawił dokładną premię czasu: ${formatMinutesHM(mins)} (${mins} min).`,
+                              'info'
+                            );
+                          }}
+                          onAddExact={(delta) => {
+                            setPolicy((prev) => ({
+                              ...prev,
+                              bonusMinutesToday: (prev.bonusMinutesToday || 0) + delta,
+                            }));
+                            addLog(
+                              'BONUS_TIME',
+                              `Rodzic dodał dokładną premię czasu: +${formatMinutesHM(delta)} (+${delta} min).`,
+                              'info'
+                            );
+                          }}
+                        />
+
                         {/* Informacja o przyznanej dzisiaj premii do limitu */}
                         {(policy.bonusMinutesToday || 0) > 0 && (
                           <div className="mt-3 p-2.5 bg-emerald-950/40 border border-emerald-500/40 rounded-xl flex items-center justify-between text-xs">
                             <div className="flex items-center gap-2 text-emerald-300 font-semibold">
                               <PlusCircle className="w-4 h-4 text-emerald-400" />
-                              <span>Przyznano dzisiaj premię: +{policy.bonusMinutesToday} min do limitu dziennego</span>
+                              <span>
+                                Przyznano dzisiaj premię: +{formatMinutesHM(policy.bonusMinutesToday)} (+{policy.bonusMinutesToday} min) do limitu dziennego
+                              </span>
                             </div>
                             <button
                               onClick={() => {
@@ -852,106 +1178,155 @@ export default function App() {
                           </div>
                         )}
 
-                        {/* Suwaki limitów */}
+                        {/* Suwaki i dokładne pola limitów */}
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 my-4">
-                          <div className="p-3.5 bg-slate-800/60 rounded-xl border border-slate-700/60">
-                            <label className="text-xs font-semibold text-slate-300 block mb-1">
-                              Limit dzienny (Dni powszednie)
-                            </label>
-                            <div className="flex items-center justify-between text-sm font-mono text-sky-400 mb-2">
-                              <span>
-                                {policy.dailyLimitMinutesWeekday} min
-                                {(policy.bonusMinutesToday || 0) > 0 && (
-                                  <span className="text-emerald-400 text-xs ml-1">(+{policy.bonusMinutesToday}m = {policy.dailyLimitMinutesWeekday + policy.bonusMinutesToday}m)</span>
-                                )}
-                              </span>
-                              <span className="text-xs text-slate-500">Zużyto: {Math.round(consumedSecondsToday / 60)}m</span>
-                            </div>
-                            <input
-                              type="range"
-                              min="15"
-                              max="180"
-                              step="5"
-                              value={policy.dailyLimitMinutesWeekday}
-                              onChange={(e) =>
-                                setPolicy({ ...policy, dailyLimitMinutesWeekday: Number(e.target.value) })
-                              }
-                              className="w-full accent-sky-500 cursor-pointer"
-                            />
-                          </div>
-
-                          <div className="p-3.5 bg-slate-800/60 rounded-xl border border-slate-700/60">
-                            <label className="text-xs font-semibold text-slate-300 block mb-1">
-                              Limit dzienny (Weekendy)
-                            </label>
-                            <div className="flex items-center justify-between text-sm font-mono text-sky-400 mb-2">
-                              <span>
-                                {policy.dailyLimitMinutesWeekend} min
-                                {(policy.bonusMinutesToday || 0) > 0 && (
-                                  <span className="text-emerald-400 text-xs ml-1">(+{policy.bonusMinutesToday}m = {policy.dailyLimitMinutesWeekend + policy.bonusMinutesToday}m)</span>
-                                )}
-                              </span>
-                            </div>
-                            <input
-                              type="range"
-                              min="30"
-                              max="300"
-                              step="10"
-                              value={policy.dailyLimitMinutesWeekend}
-                              onChange={(e) =>
-                                setPolicy({ ...policy, dailyLimitMinutesWeekend: Number(e.target.value) })
-                              }
-                              className="w-full accent-sky-500 cursor-pointer"
-                            />
-                          </div>
-
-                          <div className="p-3.5 bg-slate-800/60 rounded-xl border border-slate-700/60">
-                            <div className="flex items-center justify-between mb-1">
-                              <label className="text-xs font-semibold text-slate-300">
-                                Maksymalna pojedyncza sesja
+                          <div className="p-3.5 bg-slate-800/60 rounded-xl border border-slate-700/60 flex flex-col justify-between">
+                            <div>
+                              <label className="text-xs font-semibold text-slate-300 block mb-1">
+                                Limit dzienny (Dni powszednie)
                               </label>
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setPolicy({
-                                      ...policy,
-                                      sessionLimitMinutes: Math.max(1, policy.sessionLimitMinutes - 1),
-                                    })
-                                  }
-                                  className="px-2 py-0.5 text-xs bg-slate-700 hover:bg-slate-600 rounded text-slate-200 transition-colors"
-                                  title="Zmniejsz o 1 minutę"
-                                >
-                                  -1 min
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setPolicy({
-                                      ...policy,
-                                      sessionLimitMinutes: Math.min(180, policy.sessionLimitMinutes + 1),
-                                    })
-                                  }
-                                  className="px-2 py-0.5 text-xs bg-slate-700 hover:bg-slate-600 rounded text-slate-200 transition-colors"
-                                  title="Zwiększ o 1 minutę"
-                                >
-                                  +1 min
-                                </button>
+                              <div className="flex items-center justify-between text-sm font-mono text-sky-400 mb-2 flex-wrap gap-1">
+                                <span>
+                                  {formatMinutesHM(policy.dailyLimitMinutesWeekday)} ({policy.dailyLimitMinutesWeekday}m)
+                                  {(policy.bonusMinutesToday || 0) > 0 && (
+                                    <span className="text-emerald-400 text-xs ml-1">
+                                      (+{formatMinutesHM(policy.bonusMinutesToday)} = {formatMinutesHM(policy.dailyLimitMinutesWeekday + policy.bonusMinutesToday)})
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="text-xs text-slate-500">Zużyto: {Math.round(consumedSecondsToday / 60)}m</span>
                               </div>
+                              <input
+                                type="range"
+                                min="15"
+                                max="360"
+                                step="5"
+                                value={Math.min(360, Math.max(15, policy.dailyLimitMinutesWeekday))}
+                                onChange={(e) =>
+                                  setPolicy({ ...policy, dailyLimitMinutesWeekday: Number(e.target.value) })
+                                }
+                                className="w-full accent-sky-500 cursor-pointer"
+                              />
                             </div>
-                            <div className="flex items-center justify-between text-sm font-mono text-sky-400 mb-2">
-                              <span>{policy.sessionLimitMinutes} minut (krok: 1 min)</span>
+                            <ExactTimeInput
+                              totalMinutes={policy.dailyLimitMinutesWeekday}
+                              minMinutes={1}
+                              maxMinutes={1440}
+                              onApply={(mins) => {
+                                setPolicy((prev) => ({ ...prev, dailyLimitMinutesWeekday: mins }));
+                                addLog(
+                                  'POLICY_UPDATE',
+                                  `Ustawiono dokładny limit dzienny pon-pt: ${formatMinutesHM(mins)} (${mins} min).`,
+                                  'info'
+                                );
+                              }}
+                            />
+                          </div>
+
+                          <div className="p-3.5 bg-slate-800/60 rounded-xl border border-slate-700/60 flex flex-col justify-between">
+                            <div>
+                              <label className="text-xs font-semibold text-slate-300 block mb-1">
+                                Limit dzienny (Weekendy)
+                              </label>
+                              <div className="flex items-center justify-between text-sm font-mono text-sky-400 mb-2 flex-wrap gap-1">
+                                <span>
+                                  {formatMinutesHM(policy.dailyLimitMinutesWeekend)} ({policy.dailyLimitMinutesWeekend}m)
+                                  {(policy.bonusMinutesToday || 0) > 0 && (
+                                    <span className="text-emerald-400 text-xs ml-1">
+                                      (+{formatMinutesHM(policy.bonusMinutesToday)} = {formatMinutesHM(policy.dailyLimitMinutesWeekend + policy.bonusMinutesToday)})
+                                    </span>
+                                  )}
+                                </span>
+                              </div>
+                              <input
+                                type="range"
+                                min="30"
+                                max="480"
+                                step="10"
+                                value={Math.min(480, Math.max(30, policy.dailyLimitMinutesWeekend))}
+                                onChange={(e) =>
+                                  setPolicy({ ...policy, dailyLimitMinutesWeekend: Number(e.target.value) })
+                                }
+                                className="w-full accent-sky-500 cursor-pointer"
+                              />
                             </div>
-                            <input
-                              type="range"
-                              min="1"
-                              max="120"
-                              step="1"
-                              value={policy.sessionLimitMinutes}
-                              onChange={(e) =>
-                                setPolicy({ ...policy, sessionLimitMinutes: Number(e.target.value) })
-                              }
-                              className="w-full accent-sky-500 cursor-pointer"
+                            <ExactTimeInput
+                              totalMinutes={policy.dailyLimitMinutesWeekend}
+                              minMinutes={1}
+                              maxMinutes={1440}
+                              onApply={(mins) => {
+                                setPolicy((prev) => ({ ...prev, dailyLimitMinutesWeekend: mins }));
+                                addLog(
+                                  'POLICY_UPDATE',
+                                  `Ustawiono dokładny limit dzienny weekend: ${formatMinutesHM(mins)} (${mins} min).`,
+                                  'info'
+                                );
+                              }}
+                            />
+                          </div>
+
+                          <div className="p-3.5 bg-slate-800/60 rounded-xl border border-slate-700/60 flex flex-col justify-between">
+                            <div>
+                              <div className="flex items-center justify-between mb-1">
+                                <label className="text-xs font-semibold text-slate-300">
+                                  Maksymalna pojedyncza sesja
+                                </label>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPolicy({
+                                        ...policy,
+                                        sessionLimitMinutes: Math.max(1, policy.sessionLimitMinutes - 1),
+                                      })
+                                    }
+                                    className="px-2 py-0.5 text-xs bg-slate-700 hover:bg-slate-600 rounded text-slate-200 transition-colors"
+                                    title="Zmniejsz o 1 minutę"
+                                  >
+                                    -1 min
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPolicy({
+                                        ...policy,
+                                        sessionLimitMinutes: Math.min(1440, policy.sessionLimitMinutes + 1),
+                                      })
+                                    }
+                                    className="px-2 py-0.5 text-xs bg-slate-700 hover:bg-slate-600 rounded text-slate-200 transition-colors"
+                                    title="Zwiększ o 1 minutę"
+                                  >
+                                    +1 min
+                                  </button>
+                                </div>
+                              </div>
+                              <div className="flex items-center justify-between text-sm font-mono text-sky-400 mb-2">
+                                <span>{formatMinutesHM(policy.sessionLimitMinutes)} ({policy.sessionLimitMinutes}m)</span>
+                              </div>
+                              <input
+                                type="range"
+                                min="1"
+                                max="240"
+                                step="1"
+                                value={Math.min(240, Math.max(1, policy.sessionLimitMinutes))}
+                                onChange={(e) =>
+                                  setPolicy({ ...policy, sessionLimitMinutes: Number(e.target.value) })
+                                }
+                                className="w-full accent-sky-500 cursor-pointer"
+                              />
+                            </div>
+                            <ExactTimeInput
+                              totalMinutes={policy.sessionLimitMinutes}
+                              minMinutes={1}
+                              maxMinutes={1440}
+                              onApply={(mins) => {
+                                setPolicy((prev) => ({ ...prev, sessionLimitMinutes: mins }));
+                                addLog(
+                                  'POLICY_UPDATE',
+                                  `Ustawiono dokładny limit pojedynczej sesji: ${formatMinutesHM(mins)} (${mins} min).`,
+                                  'info'
+                                );
+                              }}
                             />
                           </div>
                         </div>
@@ -1323,13 +1698,42 @@ export default function App() {
                           <div className="flex items-center gap-2">
                             <span className="text-xs font-semibold text-white">{activeApp.displayName}</span>
                             <span className="text-[10px] text-slate-400 font-mono">({activeApp.packageName})</span>
+                            {isTimerPausedByParent ? (
+                              <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono">
+                                ⏸ Pauza (Czas stoi)
+                              </span>
+                            ) : (
+                              <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono">
+                                ▶ Czas upływa w grze
+                              </span>
+                            )}
                           </div>
-                          <button
-                            onClick={() => setActiveApp(null)}
-                            className="text-xs text-slate-300 hover:text-white px-2 py-0.5 rounded bg-slate-700/60"
-                          >
-                            Zamknij aplikację
-                          </button>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPendingPauseToggle(true);
+                                setPinInput('');
+                                setPinErrorMessage(null);
+                                setShowPinModal(true);
+                              }}
+                              className={`text-xs px-2.5 py-1 rounded-lg flex items-center gap-1 border transition-all active:scale-95 ${
+                                isTimerPausedByParent
+                                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 hover:bg-amber-500/30'
+                                  : 'bg-slate-700 text-slate-200 border-slate-600 hover:bg-slate-600'
+                              }`}
+                              title="Wstrzymaj lub wznów czas (wymaga PIN rodzica)"
+                            >
+                              {isTimerPausedByParent ? <Play className="w-3 h-3 text-emerald-400" /> : <Pause className="w-3 h-3 text-amber-400" />}
+                              <span>{isTimerPausedByParent ? 'Wznów (PIN)' : 'Pauza (PIN)'}</span>
+                            </button>
+                            <button
+                              onClick={() => setActiveApp(null)}
+                              className="text-xs text-slate-300 hover:text-white px-2.5 py-1 rounded-lg bg-slate-700/60 hover:bg-slate-700"
+                            >
+                              Zamknij aplikację
+                            </button>
+                          </div>
                         </div>
 
                         {/* Wnętrze aplikacji */}
@@ -1501,6 +1905,24 @@ export default function App() {
                             <p className="text-xs text-slate-400">Dozwolone aplikacje i gry</p>
                           </div>
                           <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPendingPauseToggle(true);
+                                setPinInput('');
+                                setPinErrorMessage(null);
+                                setShowPinModal(true);
+                              }}
+                              className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition-all active:scale-95 ${
+                                isTimerPausedByParent
+                                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 hover:bg-amber-500/30'
+                                  : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
+                              }`}
+                              title="Wstrzymaj lub wznów czas (wymaga PIN rodzica)"
+                            >
+                              {isTimerPausedByParent ? <Play className="w-3.5 h-3.5 text-emerald-400" /> : <Pause className="w-3.5 h-3.5 text-amber-400" />}
+                              <span>{isTimerPausedByParent ? 'Wznów (PIN)' : 'Pauza (PIN)'}</span>
+                            </button>
                             <div className={`px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 ${
                               sessionState === 'WARNING'
                                 ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
@@ -1510,6 +1932,31 @@ export default function App() {
                               <span>{formatTime(remainingSeconds)}</span>
                             </div>
                           </div>
+                        </div>
+
+                        {/* Baner stanu pulpitu / pauzy */}
+                        <div className={`mb-3 p-2.5 rounded-xl border text-xs flex items-center justify-between ${
+                          isTimerPausedByParent
+                            ? 'bg-amber-950/40 border-amber-500/40 text-amber-300'
+                            : 'bg-sky-950/30 border-sky-600/30 text-sky-300'
+                        }`}>
+                          <div className="flex items-center gap-2">
+                            {isTimerPausedByParent ? (
+                              <Pause className="w-4 h-4 text-amber-400 shrink-0" />
+                            ) : (
+                              <Clock className="w-4 h-4 text-sky-400 shrink-0" />
+                            )}
+                            <span className="text-[11px]">
+                              {isTimerPausedByParent
+                                ? 'Pauza rodzicielska aktywna: Licznik jest wstrzymany. Wymagany PIN do wznowienia.'
+                                : 'Pulpit kącika dziecka: Czas jest zatrzymany. Licznik upływa wyłącznie podczas gry.'}
+                            </span>
+                          </div>
+                          {isTimerPausedByParent && (
+                            <span className="text-[10px] bg-amber-500/20 px-2 py-0.5 rounded text-amber-300 font-mono font-semibold">
+                              PAUZA PIN
+                            </span>
+                          )}
                         </div>
 
                         {/* Siatka zatwierdzonych aplikacji oraz kafelek "Poproś o nową grę" */}
@@ -1860,6 +2307,24 @@ export default function App() {
                     </strong>
                   </div>
                   <div className="flex justify-between text-slate-400">
+                    <span>Pauza Rodzica (PIN):</span>
+                    <span className={isTimerPausedByParent ? 'text-amber-400 font-bold' : 'text-emerald-400'}>
+                      {isTimerPausedByParent ? 'WŁĄCZONA (Czas stoi)' : 'WYŁĄCZONA'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-slate-400">
+                    <span>Aktywna gra / pulpit:</span>
+                    <span className={activeApp ? 'text-sky-300' : 'text-slate-400'}>
+                      {activeApp ? activeApp.displayName : 'Pulpit (Licznik stoi)'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-slate-400">
+                    <span>Premia dzisiaj:</span>
+                    <span className={(policy.bonusMinutesToday || 0) > 0 ? 'text-emerald-400 font-bold' : 'text-slate-400'}>
+                      +{(policy.bonusMinutesToday || 0)} min
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-slate-400">
                     <span>Dozwolonych gier:</span>
                     <span className="text-slate-200">{enabledApps.length} / {apps.length}</span>
                   </div>
@@ -1987,7 +2452,7 @@ export default function App() {
 
               <div className="space-y-3">
                 {[
-                  { id: 'TC-01', title: 'Wciśnięcie Home', desc: 'Dziecko naciska Home w grze -> powrót do kącika dziecka, czas nadal leci.', status: 'Zgodne' },
+                  { id: 'TC-01', title: 'Wciśnięcie Home / Wyjście z gry', desc: 'Dziecko naciska Home w grze -> powrót do kącika dziecka, czas automatycznie się ZATRZYMUJE i nie leci w tle.', status: 'Zgodne' },
                   { id: 'TC-02', title: 'Przycisk Back (Wstecz)', desc: 'Wielokrotne klikanie Wstecz -> OnBackPressedCallback zapobiega wyjściu do czarnego ekranu.', status: 'Zgodne' },
                   { id: 'TC-03', title: 'Recent Apps', desc: 'Przełączanie aplikacji -> w zwykłym launcherze Android wyświetla miniaturki, wymaga Device Owner do pełnej blokady.', status: 'Ograniczone' },
                   { id: 'TC-04', title: 'Cofnięcie zegara o 2h', desc: 'Dziecko cofa zegar w Ustawieniach -> czas monotoniczny nie ulega zmianie, brak darmowego czasu.', status: 'Zgodne' },
@@ -1996,6 +2461,8 @@ export default function App() {
                   { id: 'TC-07', title: 'Brak internetu (Offline)', desc: 'Tryb samolotowy -> 100% funkcji limitów i blokad działa lokalnie bez chmury.', status: 'Zgodne' },
                   { id: 'TC-08', title: 'Atak Brute Force na PIN', desc: '5 błędnych prób -> 60 sekund blokady klawiatury numerycznej.', status: 'Zgodne' },
                   { id: 'TC-11', title: 'Próba włączenia zablokowanej gry', desc: 'Dziecko próbuje otworzyć niedozwoloną grę z linku lub recents -> natychmiastowe przechwycenie i ekran blokady.', status: 'Zgodne' },
+                  { id: 'TC-12', title: 'Pauza rodzicielska (Wymagany PIN)', desc: 'Zatrzymanie i wznowienie czasu dostępne na pulpicie i w grze wyłącznie po wprowadzeniu PIN rodzica.', status: 'Zgodne' },
+                  { id: 'TC-13', title: 'Regulacja premii co 1 minutę', desc: 'Szybkie dodawanie (+1 min) lub odejmowanie (-1 min) premii obok przycisków 15m/30m/1h.', status: 'Zgodne' },
                 ].map((tc) => (
                   <div key={tc.id} className="p-3 bg-slate-900 rounded-lg border border-slate-800 flex items-center justify-between text-xs">
                     <div>
@@ -2139,10 +2606,18 @@ export default function App() {
               <Lock className="w-6 h-6" />
             </div>
             <h3 className="font-bold text-white text-base">
-              {pendingUnlockApp ? `Zezwolenie na grę: ${pendingUnlockApp.displayName}` : 'Autoryzacja Rodzica'}
+              {pendingUnlockApp
+                ? `Zezwolenie na grę: ${pendingUnlockApp.displayName}`
+                : pendingPauseToggle
+                ? (isTimerPausedByParent ? 'Wznawianie odliczania (PIN)' : 'Wstrzymanie odliczania (PIN)')
+                : 'Autoryzacja Rodzica'}
             </h3>
             <p className="text-xs text-slate-400 mb-4 text-center">
-              Wprowadź kod PIN rodzica (domyślny: <span className="text-sky-300 font-mono font-bold">1234</span>)
+              {pendingPauseToggle
+                ? (isTimerPausedByParent
+                    ? 'Wprowadź PIN, aby wznowić odliczanie czasu'
+                    : 'Wprowadź PIN rodzica, aby zatrzymać odliczanie czasu')
+                : 'Wprowadź kod PIN rodzica (domyślny: <span className="text-sky-300 font-mono font-bold">1234</span>)'}
             </p>
 
             {/* Stan blokady brute-force */}
@@ -2198,6 +2673,7 @@ export default function App() {
               onClick={() => {
                 setShowPinModal(false);
                 setPendingUnlockApp(null);
+                setPendingPauseToggle(false);
                 setPinInput('');
                 setPinErrorMessage(null);
               }}

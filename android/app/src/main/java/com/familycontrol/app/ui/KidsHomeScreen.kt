@@ -34,10 +34,12 @@ fun KidsHomeScreen(
     sessionState: SessionState,
     allowedApps: List<AllowedApp>,
     isDefaultLauncher: Boolean = true,
+    isPausedByParent: Boolean = false,
     customWarningMessage: String? = null,
     onAppClick: (AllowedApp) -> Unit,
     onRequestParentMode: () -> Unit,
     onRequestAddApp: () -> Unit,
+    onRequestTogglePause: () -> Unit = {},
     onRequestSetDefaultLauncher: () -> Unit = {}
 ) {
     val minutes = remainingSeconds / 60
@@ -80,7 +82,7 @@ fun KidsHomeScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Dozwolone aplikacje",
+                            text = "Dozwolone gry i programy",
                             color = Color(0xFF94A3B8),
                             fontSize = 12.sp,
                             maxLines = 1
@@ -113,7 +115,7 @@ fun KidsHomeScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Wiersz 2: Wskaźnik pozostałego czasu + Przycisk Dodaj Aplikację
+                // Wiersz 2: Wskaźnik pozostałego czasu + Przycisk Pauzy (PIN) + Przycisk Dodaj Grę
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -122,21 +124,37 @@ fun KidsHomeScreen(
                     // Wskaźnik czasu - pojedynczy wiersz bez zawijania
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = if (isWarning) Color(0xFF7C2D12) else Color(0xFF064E3B)
+                        color = when {
+                            isPausedByParent -> Color(0xFF78350F)
+                            isWarning -> Color(0xFF7C2D12)
+                            else -> Color(0xFF064E3B)
+                        }
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = if (isWarning) Icons.Default.Warning else Icons.Default.Timer,
+                                imageVector = when {
+                                    isPausedByParent -> Icons.Default.PauseCircle
+                                    isWarning -> Icons.Default.Warning
+                                    else -> Icons.Default.Timer
+                                },
                                 contentDescription = "Czas",
-                                tint = if (isWarning) Color(0xFFF97316) else Color(0xFF34D399),
+                                tint = when {
+                                    isPausedByParent -> Color(0xFFFBBF24)
+                                    isWarning -> Color(0xFFF97316)
+                                    else -> Color(0xFF34D399)
+                                },
                                 modifier = Modifier.size(15.dp).padding(end = 4.dp)
                             )
                             Text(
-                                text = "Czas: $timeFormatted",
-                                color = if (isWarning) Color(0xFFFDBA74) else Color(0xFF6EE7B7),
+                                text = if (isPausedByParent) "Pauza: $timeFormatted" else "Czas: $timeFormatted",
+                                color = when {
+                                    isPausedByParent -> Color(0xFFFDE68A)
+                                    isWarning -> Color(0xFFFDBA74)
+                                    else -> Color(0xFF6EE7B7)
+                                },
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
                                 maxLines = 1,
@@ -145,28 +163,98 @@ fun KidsHomeScreen(
                         }
                     }
 
-                    // Przycisk "Dodaj aplikację"
-                    FilledTonalButton(
-                        onClick = onRequestAddApp,
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        // Przycisk Pauza / Wznów wymagający PIN rodzica
+                        FilledTonalButton(
+                            onClick = onRequestTogglePause,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = if (isPausedByParent) Color(0xFFD97706) else Color(0xFF334155),
+                                contentColor = Color.White
+                            ),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isPausedByParent) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                contentDescription = if (isPausedByParent) "Wznów" else "Pauza",
+                                modifier = Modifier.size(15.dp).padding(end = 2.dp)
+                            )
+                            Text(
+                                text = if (isPausedByParent) "Wznów (PIN)" else "Pauza (PIN)",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+
+                        // Przycisk "Dodaj grę"
+                        FilledTonalButton(
+                            onClick = onRequestAddApp,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = Color(0xFF0D9488),
+                                contentColor = Color.White
+                            ),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "Dodaj",
+                                modifier = Modifier.size(15.dp).padding(end = 2.dp)
+                            )
+                            Text(
+                                text = "Dodaj grę",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Baner statusu: pauza rodzica vs. czas nie ubywa na pulpicie
+                if (isPausedByParent) {
+                    Surface(
                         shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = Color(0xFF0D9488),
-                            contentColor = Color.White
-                        ),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        color = Color(0xFF78350F).copy(alpha = 0.6f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = "Dodaj",
-                            modifier = Modifier.size(16.dp).padding(end = 4.dp)
-                        )
-                        Text(
-                            text = "Dodaj grę",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.PauseCircle, contentDescription = null, tint = Color(0xFFFBBF24), modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Licznik wstrzymany przez rodzica. Dziecko nie traci czasu. Kliknij 'Wznów (PIN)', aby kontynuować.",
+                                color = Color(0xFFFEF3C7),
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFF0F172A).copy(alpha = 0.7f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Pulpit kącika: czas nie ubywa. Licznik odlicza minuty tylko po wejściu do wybranej gry.",
+                                color = Color(0xFF94A3B8),
+                                fontSize = 11.sp
+                            )
+                        }
                     }
                 }
             }

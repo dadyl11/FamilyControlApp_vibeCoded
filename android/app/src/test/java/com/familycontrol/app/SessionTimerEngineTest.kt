@@ -31,9 +31,9 @@ class SessionTimerEngineTest {
         val initialRemaining = engine.getRemainingSeconds()
         assertEquals(30 * 60L, initialRemaining)
 
-        // Symulacja upływu 10 sekund monotonicznych
+        // Symulacja upływu 10 sekund monotonicznych w aktywnej grze
         monotonicTime += 10_000L
-        engine.tick()
+        engine.tick("com.test.game")
 
         assertEquals(30 * 60L - 10L, engine.getRemainingSeconds())
 
@@ -42,7 +42,7 @@ class SessionTimerEngineTest {
 
         // Kolejne 5 sekund monotonicznych
         monotonicTime += 5_000L
-        engine.tick()
+        engine.tick("com.test.game")
 
         // Czas nadal ubywa prawidłowo, cofnięcie zegara nic nie pomogło!
         assertEquals(30 * 60L - 15L, engine.getRemainingSeconds())
@@ -70,7 +70,7 @@ class SessionTimerEngineTest {
 
         // Upływ 70 sekund -> zostało 4 min 50s (mniej niż 5 min próg)
         monotonicTime += 70_000L
-        engine.tick()
+        engine.tick("com.test.game")
 
         assertEquals(SessionState.WARNING, engine.getCurrentState())
     }
@@ -94,7 +94,7 @@ class SessionTimerEngineTest {
 
         // Upływ 130 sekund (więcej niż 2 min = 120s)
         monotonicTime += 130_000L
-        engine.tick()
+        engine.tick("com.test.game")
 
         assertEquals(SessionState.TIME_EXPIRED, engine.getCurrentState())
         assertEquals(0L, engine.getRemainingSeconds())
@@ -113,7 +113,7 @@ class SessionTimerEngineTest {
 
         engine1.startOrResumeSession()
         monotonicTime += 35_000L // Minął interwał zapisu (30s)
-        engine1.tick()
+        engine1.tick("com.test.game")
         engine1.pauseSession()
 
         assertTrue(savedCheckpoints.isNotEmpty())
@@ -130,4 +130,110 @@ class SessionTimerEngineTest {
         engine2.restoreFromCheckpoint(lastCheckpoint)
         assertEquals(lastCheckpoint.consumedSecondsToday, engine2.getConsumedSecondsToday())
     }
+
+    @Test
+    fun `test timer does not count down on launcher desktop`() {
+        var monotonicTime = 10_000L
+        val engine = SessionTimerEngine(
+            policy = ChildPolicy(dailyLimitMinutesWeekday = 30, sessionLimitMinutes = 30),
+            monotonicClock = { monotonicTime }
+        )
+        engine.startOrResumeSession()
+        val initialRemaining = engine.getRemainingSeconds()
+
+        // Upływ 60 sekund gdy dziecko jest na pulpicie (activePackage = null)
+        monotonicTime += 60_000L
+        engine.tick(null)
+
+        // Czas nie ubywa na pulpicie!
+        assertEquals(initialRemaining, engine.getRemainingSeconds())
+        assertEquals(0L, engine.getConsumedSecondsToday())
+
+        // Dopiero po wejściu do gry czas zaczyna ubywać
+        monotonicTime += 10_000L
+        engine.tick("com.duolingo")
+        assertEquals(initialRemaining - 10L, engine.getRemainingSeconds())
+        assertEquals(10L, engine.getConsumedSecondsToday())
+    }
+
+    @Test
+    fun `test parent pause stops timer even when inside active game`() {
+        var monotonicTime = 10_000L
+        val engine = SessionTimerEngine(
+            policy = ChildPolicy(dailyLimitMinutesWeekday = 30, sessionLimitMinutes = 30),
+            monotonicClock = { monotonicTime }
+        )
+        engine.startOrResumeSession()
+
+        // 10 sekund gry
+        monotonicTime += 10_000L
+        engine.tick("org.scratchjr.android")
+        assertEquals(10L, engine.getConsumedSecondsToday())
+
+        // Rodzic włącza pauzę
+        engine.setPausedByParent(true)
+        assertTrue(engine.isPausedByParent())
+
+        // Dziecko dalej ma otwartą grę, ale czas nie ubywa
+        monotonicTime += 30_000L
+        engine.tick("org.scratchjr.android")
+        assertEquals(10L, engine.getConsumedSecondsToday())
+
+        // Rodzic wznawia czas
+        engine.setPausedByParent(false)
+        monotonicTime += 5_000L
+        engine.tick("org.scratchjr.android")
+        assertEquals(15L, engine.getConsumedSecondsToday())
+    }
+
+    @Test
+    fun `test 1-minute bonus increments and decrements`() {
+        val engine = SessionTimerEngine(
+            policy = ChildPolicy(dailyLimitMinutesWeekday = 30, sessionLimitMinutes = 30)
+        )
+        assertEquals(0, engine.getBonusMinutesToday())
+
+        // Dodanie 1 minuty
+        engine.grantBonusMinutes(1)
+        assertEquals(1, engine.getBonusMinutesToday())
+        assertEquals(31 * 60L, engine.getTodayDailyLimitSeconds())
+
+        // Dodanie kolejnej 1 minuty
+        engine.grantBonusMinutes(1)
+        assertEquals(2, engine.getBonusMinutesToday())
+
+        // Odjęcie 1 minuty
+        engine.grantBonusMinutes(-1)
+        assertEquals(1, engine.getBonusMinutesToday())
+
+        // Odjęcie kolejnych minut nie spada poniżej 0
+        engine.grantBonusMinutes(-5)
+        assertEquals(0, engine.getBonusMinutesToday())
+        assertEquals(30 * 60L, engine.getTodayDailyLimitSeconds())
+    }
+
+    @Test
+    fun `test exact hours and minutes bonus and policy limits`() {
+        // Pierwotny limit: 2h 15m = 135 min, pojedyncza sesja: 1h 10m = 70 min
+        val engine = SessionTimerEngine(
+            policy = ChildPolicy(
+                dailyLimitMinutesWeekday = 2 * 60 + 15,
+                sessionLimitMinutes = 1 * 60 + 10
+            )
+        )
+        assertEquals(135 * 60L, engine.getTodayDailyLimitSeconds())
+        assertEquals(70 * 60L, engine.getRemainingSeconds())
+
+        // Ustawienie dokładnej premii: 1h 25m = 85 min
+        engine.setBonusMinutesToday(1 * 60 + 25)
+        assertEquals(85, engine.getBonusMinutesToday())
+        assertEquals((135 + 85) * 60L, engine.getTodayDailyLimitSeconds())
+        assertEquals((70 + 85) * 60L, engine.getRemainingSeconds())
+
+        // Wyzerowanie premii
+        engine.setBonusMinutesToday(0)
+        assertEquals(0, engine.getBonusMinutesToday())
+        assertEquals(135 * 60L, engine.getTodayDailyLimitSeconds())
+    }
 }
+

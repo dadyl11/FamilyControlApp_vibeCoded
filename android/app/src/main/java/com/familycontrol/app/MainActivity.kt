@@ -85,8 +85,10 @@ class MainActivity : ComponentActivity() {
             val currentEngineState by SessionManager.currentState.collectAsState()
             val remainingSec by SessionManager.remainingSeconds.collectAsState()
             val appUsageToday by SessionManager.appUsageToday.collectAsState()
+            val isPausedByParent by SessionManager.isPausedByParent.collectAsState()
 
             var showPinDialog by remember { mutableStateOf(false) }
+            var pinActionTarget by remember { mutableStateOf("PARENT_MODE") } // "PARENT_MODE" lub "TOGGLE_PAUSE"
             var pinErrorMessage by remember { mutableStateOf<String?>(null) }
             var isLockedOut by remember { mutableStateOf(SessionManager.pinSecurityManager.isCurrentlyLockedOut()) }
             var remainingLockout by remember { mutableStateOf(SessionManager.pinSecurityManager.getRemainingLockoutSeconds()) }
@@ -113,15 +115,23 @@ class MainActivity : ComponentActivity() {
                             sessionState = currentEngineState,
                             allowedApps = allowedApps,
                             isDefaultLauncher = isDefaultHome,
+                            isPausedByParent = isPausedByParent,
                             customWarningMessage = policy.voiceWarningMessage,
                             onAppClick = { app -> launchChildApp(app) },
                             onRequestParentMode = {
                                 parentInitialTab = 0
+                                pinActionTarget = "PARENT_MODE"
                                 pinErrorMessage = null
                                 showPinDialog = true
                             },
                             onRequestAddApp = {
                                 parentInitialTab = 1 // Przejdź od razu do zakładki "Aplikacje"
+                                pinActionTarget = "PARENT_MODE"
+                                pinErrorMessage = null
+                                showPinDialog = true
+                            },
+                            onRequestTogglePause = {
+                                pinActionTarget = "TOGGLE_PAUSE"
                                 pinErrorMessage = null
                                 showPinDialog = true
                             },
@@ -134,6 +144,7 @@ class MainActivity : ComponentActivity() {
                         TimeExpiredScreen(
                             onRequestParentMode = {
                                 parentInitialTab = 0
+                                pinActionTarget = "PARENT_MODE"
                                 pinErrorMessage = null
                                 showPinDialog = true
                             }
@@ -149,6 +160,7 @@ class MainActivity : ComponentActivity() {
                             initialTab = parentInitialTab,
                             isDefaultLauncher = isDefaultHome,
                             isOverlayGranted = isOverlayGranted,
+                            isPausedByParent = isPausedByParent,
                             onUpdatePolicy = { newPolicy ->
                                 lifecycleScope.launch {
                                     SessionManager.repository.updatePolicy(newPolicy)
@@ -175,7 +187,25 @@ class MainActivity : ComponentActivity() {
                             onGrantBonusMinutes = { mins ->
                                 SessionManager.grantBonusMinutes(mins)
                                 lifecycleScope.launch {
-                                    SessionManager.repository.logAuditEvent("BONUS_TIME", "Rodzic przyznał +$mins minut.")
+                                    val prefix = if (mins >= 0) "+$mins" else "$mins"
+                                    SessionManager.repository.logAuditEvent("BONUS_TIME", "Rodzic zmienił premię czasu: $prefix min.")
+                                }
+                            },
+                            onSetBonusMinutes = { mins ->
+                                SessionManager.setBonusMinutesToday(mins)
+                                lifecycleScope.launch {
+                                    val h = mins / 60
+                                    val m = mins % 60
+                                    SessionManager.repository.logAuditEvent("BONUS_TIME", "Rodzic ustawił dokładną premię czasu: ${h}h ${m}m ($mins min).")
+                                }
+                            },
+                            onTogglePause = { newPaused ->
+                                SessionManager.setPausedByParent(newPaused)
+                                lifecycleScope.launch {
+                                    SessionManager.repository.logAuditEvent(
+                                        "PARENT_PAUSE",
+                                        if (newPaused) "Rodzic wstrzymał odliczanie czasu." else "Rodzic wznowił odliczanie czasu."
+                                    )
                                 }
                             },
                             onReturnToKidsMode = {
@@ -209,9 +239,25 @@ class MainActivity : ComponentActivity() {
                             val result = SessionManager.pinSecurityManager.verifyPin(pin)
                             if (result.isSuccess) {
                                 showPinDialog = false
-                                SessionManager.unlockParentMode()
-                                lifecycleScope.launch {
-                                    SessionManager.repository.logAuditEvent("PIN_SUCCESS", "Autoryzacja rodzica udana.")
+                                if (pinActionTarget == "TOGGLE_PAUSE") {
+                                    val newPaused = !SessionManager.isPausedByParent.value
+                                    SessionManager.setPausedByParent(newPaused)
+                                    lifecycleScope.launch {
+                                        SessionManager.repository.logAuditEvent(
+                                            "PARENT_PAUSE",
+                                            if (newPaused) "Rodzic wstrzymał licznik czasu kodem PIN." else "Rodzic wznowił licznik czasu kodem PIN."
+                                        )
+                                    }
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        if (newPaused) "⏸ Licznik czasu został wstrzymany" else "▶ Licznik czasu został wznowiony",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                } else {
+                                    SessionManager.unlockParentMode()
+                                    lifecycleScope.launch {
+                                        SessionManager.repository.logAuditEvent("PIN_SUCCESS", "Autoryzacja rodzica udana.")
+                                    }
                                 }
                             } else {
                                 pinErrorMessage = result.message

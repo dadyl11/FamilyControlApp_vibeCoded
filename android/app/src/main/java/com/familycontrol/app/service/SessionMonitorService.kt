@@ -392,8 +392,21 @@ class SessionMonitorService : Service(), TextToSpeech.OnInitListener {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val title = if (isWarning) "⚠️ Uwaga: Czas zaraz się skończy!" else "Kącik Dziecka aktywny"
-        val content = "Pozostały czas na gry: $timeFormatted"
+        val isPaused = SessionManager.isPausedByParent.value
+        val isDesktop = SessionManager.getActiveAppPackage().isNullOrBlank()
+
+        val title = when {
+            isPaused -> "⏸ Czas wstrzymany przez rodzica"
+            isDesktop -> "Kącik Dziecka (Pulpit)"
+            isWarning -> "⚠️ Uwaga: Czas zaraz się skończy!"
+            else -> "Kącik Dziecka (W grze)"
+        }
+
+        val content = when {
+            isPaused -> "Licznik zatrzymany kodem PIN (Pozostało: $timeFormatted)"
+            isDesktop -> "Czas zatrzymany na pulpicie (Pozostało: $timeFormatted)"
+            else -> "Pozostały czas na gry: $timeFormatted"
+        }
 
         return NotificationCompat.Builder(this, TIMER_CHANNEL_ID)
             .setContentTitle(title)

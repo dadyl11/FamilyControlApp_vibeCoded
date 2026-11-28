@@ -132,6 +132,7 @@ class InMemoryLocalRepository : LocalRepository {
                     sessionLimitMinutes = obj.optInt("sessionLimitMinutes", 30),
                     warningThresholdMinutes = obj.optInt("warningThresholdMinutes", 3),
                     bonusMinutesToday = obj.optInt("bonusMinutesToday", 0),
+                    isPausedByParent = obj.optBoolean("isPausedByParent", false),
                     voiceWarningMessage = obj.optString("voiceWarningMessage", _policyFlow.value.voiceWarningMessage),
                     voiceExpiredMessage = obj.optString("voiceExpiredMessage", _policyFlow.value.voiceExpiredMessage),
                     allowedPackages = _allowedAppsFlow.value.filter { it.isEnabled }.map { it.packageName }.toSet()
@@ -149,6 +150,7 @@ class InMemoryLocalRepository : LocalRepository {
                 val tamperSuspected = obj.optBoolean("isTamperSuspected", false)
                 val savedTs = obj.optLong("lastSavedTimestamp", System.currentTimeMillis())
                 val bonusMins = obj.optInt("bonusMinutesToday", 0)
+                val pausedByParent = obj.optBoolean("isPausedByParent", false)
 
                 val usageMap = mutableMapOf<String, Long>()
                 val usageObj = obj.optJSONObject("appUsageToday")
@@ -168,7 +170,8 @@ class InMemoryLocalRepository : LocalRepository {
                     isTamperSuspected = tamperSuspected,
                     lastSavedTimestamp = savedTs,
                     appUsageToday = usageMap,
-                    bonusMinutesToday = bonusMins
+                    bonusMinutesToday = bonusMins,
+                    isPausedByParent = pausedByParent
                 )
             }
 
@@ -224,6 +227,7 @@ class InMemoryLocalRepository : LocalRepository {
                 put("sessionLimitMinutes", policy.sessionLimitMinutes)
                 put("warningThresholdMinutes", policy.warningThresholdMinutes)
                 put("bonusMinutesToday", policy.bonusMinutesToday)
+                put("isPausedByParent", policy.isPausedByParent)
                 put("voiceWarningMessage", policy.voiceWarningMessage)
                 put("voiceExpiredMessage", policy.voiceExpiredMessage)
             }
@@ -248,6 +252,7 @@ class InMemoryLocalRepository : LocalRepository {
                 put("isTamperSuspected", checkpoint.isTamperSuspected)
                 put("lastSavedTimestamp", checkpoint.lastSavedTimestamp)
                 put("bonusMinutesToday", checkpoint.bonusMinutesToday)
+                put("isPausedByParent", checkpoint.isPausedByParent)
                 put("appUsageToday", usageObj)
             }
             prefs.edit().putString("session_checkpoint_json", obj.toString()).apply()
