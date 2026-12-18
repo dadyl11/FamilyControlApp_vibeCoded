@@ -36,12 +36,7 @@ data class ChildPolicy(
     val isPausedByParent: Boolean = false,
     val voiceWarningMessage: String = "Uwaga! Za trzy minuty koniec gry. Dokończ poziom i zapisz stan.",
     val voiceExpiredMessage: String = "Koniec czasu na gry! Limit na dziś dobiegł końca.",
-    val allowedPackages: Set<String> = setOf(
-        "com.google.android.apps.youtube.kids",
-        "org.scratchjr.android",
-        "com.duolingo",
-        "org.khankids.android"
-    )
+    val allowedPackages: Set<String> = emptySet()
 )
 
 /**

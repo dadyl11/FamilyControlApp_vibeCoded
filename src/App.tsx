@@ -398,11 +398,7 @@ export default function App() {
         if (saved) return JSON.parse(saved);
       } catch (e) {}
     }
-    return {
-      'yt-kids': 720, // 12 min
-      'scratch-jr': 480, // 8 min
-      'duolingo': 300, // 5 min
-    };
+    return {};
   });
 
   const [showRequestAppModal, setShowRequestAppModal] = useState<boolean>(false);
@@ -1056,18 +1052,6 @@ export default function App() {
                               className="px-2.5 py-1 text-xs bg-emerald-600/30 text-emerald-200 border border-emerald-500/40 rounded-lg hover:bg-emerald-600/50 font-semibold"
                             >
                               +30 min
-                            </button>
-                            <button
-                              onClick={() => {
-                                setPolicy((prev) => ({
-                                  ...prev,
-                                  bonusMinutesToday: (prev.bonusMinutesToday || 0) + 60,
-                                }));
-                                addLog('BONUS_TIME', `Rodzic przyznał dziecku +1 godzinę premii (Limit na dziś wzrósł o 60m).`, 'info');
-                              }}
-                              className="px-2.5 py-1 text-xs bg-emerald-600/30 text-emerald-200 border border-emerald-500/40 rounded-lg hover:bg-emerald-600/50 font-semibold"
-                            >
-                              +1h
                             </button>
                             <button
                               onClick={() => setSessionState('ACTIVE')}

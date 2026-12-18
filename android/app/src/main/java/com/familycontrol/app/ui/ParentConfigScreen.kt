@@ -286,11 +286,6 @@ fun ParentConfigScreen(
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669)),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                                 ) { Text("+30 min", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
-                                Button(
-                                    onClick = { onGrantBonusMinutes(60) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669)),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                                ) { Text("+1h", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                             }
 
                             Spacer(modifier = Modifier.height(8.dp))

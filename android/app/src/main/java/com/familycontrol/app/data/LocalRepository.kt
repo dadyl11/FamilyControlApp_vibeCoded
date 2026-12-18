@@ -39,19 +39,20 @@ class InMemoryLocalRepository : LocalRepository {
 
     private var preferences: SharedPreferences? = null
 
-    private val defaultApps = listOf(
-        AllowedApp("com.google.android.apps.youtube.kids", "YouTube Kids", "Wideo i Muzyka", true),
-        AllowedApp("org.scratchjr.android", "ScratchJr", "Programowanie", true),
-        AllowedApp("com.duolingo", "Duolingo", "Języki obce", true),
-        AllowedApp("org.khankids.android", "Khan Academy", "Edukacja ogólna", true),
-        AllowedApp("com.android.chrome", "Chrome", "Przeglądarka", false),
-        AllowedApp("com.google.android.youtube", "YouTube", "Wideo", false)
+    private val legacySamplePackages = setOf(
+        "com.google.android.apps.youtube.kids",
+        "org.scratchjr.android",
+        "com.duolingo",
+        "org.khankids.android",
+        "com.android.chrome",
+        "com.google.android.youtube"
     )
 
-    private val initialSampleUsage = mapOf(
-        "com.google.android.apps.youtube.kids" to 1260L, // 21 min
-        "org.scratchjr.android" to 600L,                // 10 min
-        "com.duolingo" to 300L                          // 5 min
+    private val legacySampleAuditDetails = setOf(
+        "Usługa ochrony i licznik czasu uruchomione pomyślnie.",
+        "Dziecko korzystało z aplikacji: YouTube Kids (21 min).",
+        "Dziecko korzystało z aplikacji: ScratchJr (10 min).",
+        "Aktywna polityka rodzicielska: limit pon-pt 60 min, sesja 30 min."
     )
 
     private val _policyFlow = MutableStateFlow(ChildPolicy())
@@ -67,24 +68,17 @@ class InMemoryLocalRepository : LocalRepository {
 
     private val _checkpointFlow = MutableStateFlow(
         SessionCheckpoint(
-            consumedSecondsToday = 2160L,
+            consumedSecondsToday = 0L,
             epochDayNumber = currentDayCode(),
-            appUsageToday = initialSampleUsage
+            appUsageToday = emptyMap()
         )
     )
     override val checkpointFlow: StateFlow<SessionCheckpoint> = _checkpointFlow.asStateFlow()
 
-    private val _allowedAppsFlow = MutableStateFlow(defaultApps)
+    private val _allowedAppsFlow = MutableStateFlow<List<AllowedApp>>(emptyList())
     override val allowedAppsFlow: StateFlow<List<AllowedApp>> = _allowedAppsFlow.asStateFlow()
 
-    private val initialAuditEvents = listOf(
-        AuditEvent(eventType = "SYSTEM_READY", details = "Usługa ochrony i licznik czasu uruchomione pomyślnie."),
-        AuditEvent(eventType = "APP_LAUNCH", details = "Dziecko korzystało z aplikacji: YouTube Kids (21 min)."),
-        AuditEvent(eventType = "APP_LAUNCH", details = "Dziecko korzystało z aplikacji: ScratchJr (10 min)."),
-        AuditEvent(eventType = "POLICY_SYNC", details = "Aktywna polityka rodzicielska: limit pon-pt 60 min, sesja 30 min.")
-    )
-
-    private val _auditEventsFlow = MutableStateFlow<List<AuditEvent>>(initialAuditEvents)
+    private val _auditEventsFlow = MutableStateFlow<List<AuditEvent>>(emptyList())
     override val auditEventsFlow: StateFlow<List<AuditEvent>> = _auditEventsFlow.asStateFlow()
 
     override fun init(context: Context) {
@@ -96,6 +90,8 @@ class InMemoryLocalRepository : LocalRepository {
 
     private fun loadPersistedData(prefs: SharedPreferences) {
         try {
+            val needsSampleCleanup = !prefs.getBoolean("migrated_remove_samples_v1", false)
+
             // 1. Wczytaj zapisaną listę aplikacji (z zachowaniem dodanych i włączonych przez rodzica)
             val appsJson = prefs.getString("allowed_apps_json", null)
             if (!appsJson.isNullOrBlank()) {
@@ -103,23 +99,25 @@ class InMemoryLocalRepository : LocalRepository {
                 val loaded = mutableListOf<AllowedApp>()
                 for (i in 0 until jsonArray.length()) {
                     val obj = jsonArray.getJSONObject(i)
+                    val pkg = obj.getString("packageName")
+                    if (needsSampleCleanup && pkg in legacySamplePackages) {
+                        continue
+                    }
                     loaded.add(
                         AllowedApp(
-                            packageName = obj.getString("packageName"),
-                            displayName = obj.optString("displayName", obj.getString("packageName")),
+                            packageName = pkg,
+                            displayName = obj.optString("displayName", pkg),
                             category = obj.optString("category", "Aplikacja"),
                             isEnabled = obj.optBoolean("isEnabled", false)
                         )
                     )
                 }
-                if (loaded.isNotEmpty()) {
-                    _allowedAppsFlow.value = loaded
-                    val enabled = loaded.filter { it.isEnabled }.map { it.packageName }.toSet()
-                    _policyFlow.value = _policyFlow.value.copy(allowedPackages = enabled)
+                _allowedAppsFlow.value = loaded
+                val enabled = loaded.filter { it.isEnabled }.map { it.packageName }.toSet()
+                _policyFlow.value = _policyFlow.value.copy(allowedPackages = enabled)
+                if (needsSampleCleanup) {
+                    persistAllowedApps(loaded)
                 }
-            } else {
-                // Pierwsza inicjalizacja: zapisz domyślną listę do SharedPreferences
-                persistAllowedApps(defaultApps)
             }
 
             // 2. Wczytaj zapisaną politykę rodzica (limity, próg ostrzeżenia, wiadomości lektora, bonusy)
@@ -143,8 +141,8 @@ class InMemoryLocalRepository : LocalRepository {
             val checkpointJson = prefs.getString("session_checkpoint_json", null)
             if (!checkpointJson.isNullOrBlank()) {
                 val obj = JSONObject(checkpointJson)
-                val consumedSec = obj.optLong("consumedSecondsToday", 0L)
-                val sessionSec = obj.optLong("sessionElapsedSeconds", 0L)
+                var consumedSec = obj.optLong("consumedSecondsToday", 0L)
+                var sessionSec = obj.optLong("sessionElapsedSeconds", 0L)
                 val lastBootRealtime = obj.optLong("lastBootElapsedRealtime", 0L)
                 val epochDay = obj.optLong("epochDayNumber", currentDayCode())
                 val tamperSuspected = obj.optBoolean("isTamperSuspected", false)
@@ -162,7 +160,19 @@ class InMemoryLocalRepository : LocalRepository {
                     }
                 }
 
-                _checkpointFlow.value = SessionCheckpoint(
+                // Jednorazowe usunięcie przykładowego zużycia z poprzedniej wersji
+                val isLegacySampleUsage = needsSampleCleanup &&
+                    consumedSec == 2160L &&
+                    usageMap["com.google.android.apps.youtube.kids"] == 1260L &&
+                    usageMap["org.scratchjr.android"] == 600L &&
+                    usageMap["com.duolingo"] == 300L
+                if (isLegacySampleUsage) {
+                    consumedSec = 0L
+                    sessionSec = 0L
+                    usageMap.clear()
+                }
+
+                val checkpoint = SessionCheckpoint(
                     consumedSecondsToday = consumedSec,
                     sessionElapsedSeconds = sessionSec,
                     lastBootElapsedRealtime = lastBootRealtime,
@@ -173,6 +183,10 @@ class InMemoryLocalRepository : LocalRepository {
                     bonusMinutesToday = bonusMins,
                     isPausedByParent = pausedByParent
                 )
+                _checkpointFlow.value = checkpoint
+                if (isLegacySampleUsage) {
+                    persistCheckpoint(checkpoint)
+                }
             }
 
             // 4. Wczytaj rejestr audytu
@@ -182,17 +196,26 @@ class InMemoryLocalRepository : LocalRepository {
                 val events = mutableListOf<AuditEvent>()
                 for (i in 0 until arr.length()) {
                     val obj = arr.getJSONObject(i)
+                    val details = obj.optString("details", "")
+                    if (needsSampleCleanup && details in legacySampleAuditDetails) {
+                        continue
+                    }
                     events.add(
                         AuditEvent(
                             timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
                             eventType = obj.optString("eventType", "EVENT"),
-                            details = obj.optString("details", "")
+                            details = details
                         )
                     )
                 }
-                if (events.isNotEmpty()) {
-                    _auditEventsFlow.value = events
+                _auditEventsFlow.value = events
+                if (needsSampleCleanup) {
+                    persistAuditEvents(events)
                 }
+            }
+
+            if (needsSampleCleanup) {
+                prefs.edit().putBoolean("migrated_remove_samples_v1", true).apply()
             }
         } catch (e: Exception) {
             e.printStackTrace()
