@@ -235,5 +235,94 @@ class SessionTimerEngineTest {
         assertEquals(0, engine.getBonusMinutesToday())
         assertEquals(135 * 60L, engine.getTodayDailyLimitSeconds())
     }
+
+    @Test
+    fun `test bonus bypasses shorter single session limit and counts toward daily limit`() {
+        var monotonicTime = 10_000L
+        val engine = SessionTimerEngine(
+            policy = ChildPolicy(
+                dailyLimitMinutesWeekday = 60,
+                sessionLimitMinutes = 15
+            ),
+            monotonicClock = { monotonicTime }
+        )
+        engine.startOrResumeSession()
+
+        // Premia 30m jest dłuższa niż limit pojedynczej sesji (15m)
+        engine.setBonusMinutesToday(30)
+        assertEquals(90 * 60L, engine.getTodayDailyLimitSeconds())
+        assertEquals(45 * 60L, engine.getRemainingSeconds()) // 15m sesja + 30m premia
+        assertEquals(30 * 60L, engine.getRemainingBonusSeconds())
+
+        // Dziecko gra 15m -> zużywa sesję bazową, zostaje pełne 30m premii
+        monotonicTime += 15 * 60 * 1000L
+        engine.tick("com.test.game")
+        assertEquals(15 * 60L, engine.getConsumedSecondsToday())
+        assertEquals(0L, engine.getRemainingBaseSessionSeconds())
+        assertEquals(30 * 60L, engine.getRemainingBonusSeconds())
+        assertEquals(30 * 60L, engine.getRemainingSeconds())
+        assertEquals(SessionState.ACTIVE, engine.getCurrentState())
+
+        // Dziecko gra kolejne 10m -> schodzi z puli premii i wlicza się do limitu dziennego
+        monotonicTime += 10 * 60 * 1000L
+        engine.tick("com.test.game")
+        assertEquals(25 * 60L, engine.getConsumedSecondsToday())
+        assertEquals(20 * 60L, engine.getRemainingBonusSeconds())
+        assertEquals(65 * 60L, engine.getRemainingDailySeconds())
+        assertEquals(20 * 60L, engine.getRemainingSeconds())
+
+        // Wyjście z gry na pulpit zeruje licznik pojedynczej sesji (wraca 15m sesji + 20m pozostałej premii = 35m)
+        engine.resetCurrentSession()
+        assertEquals(0L, engine.getSessionElapsedSeconds())
+        assertEquals(35 * 60L, engine.getRemainingSeconds())
+        assertEquals(65 * 60L, engine.getRemainingDailySeconds())
+    }
+
+    @Test
+    fun `test midnight rollover in Europe Warsaw resets expired paused and desktop states`() {
+        var monotonicTime = 10_000L
+        var rolloverCount = 0
+
+        // 2026-01-15 23:59:50 CET (Europe/Warsaw) = 22:59:50 UTC
+        val beforeMidnightWarsaw = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Warsaw")).apply {
+            set(2026, java.util.Calendar.JANUARY, 15, 23, 59, 50)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        var wallTime = beforeMidnightWarsaw
+
+        val engine = SessionTimerEngine(
+            policy = ChildPolicy(
+                dailyLimitMinutesWeekday = 10,
+                sessionLimitMinutes = 10
+            ),
+            monotonicClock = { monotonicTime },
+            wallClock = { wallTime },
+            onDayRollover = { rolloverCount++ }
+        )
+        engine.startOrResumeSession()
+        engine.setBonusMinutesToday(5)
+        engine.setPausedByParent(true)
+
+        // Wyczerpujemy cały czas przed północą (15m)
+        engine.setPausedByParent(false)
+        monotonicTime += 15 * 60 * 1000L
+        engine.tick("com.test.game")
+        assertEquals(SessionState.TIME_EXPIRED, engine.getCurrentState())
+        assertEquals(0L, engine.getRemainingSeconds())
+
+        // Przechodzimy przez północ czasu polskiego (2026-01-16 00:00:10 CET = 23:00:10 UTC)
+        wallTime += 20_000L
+        engine.tick(null) // nawet na pulpicie i w stanie TIME_EXPIRED!
+
+        assertEquals(1, rolloverCount)
+        assertEquals(0L, engine.getConsumedSecondsToday())
+        assertEquals(0L, engine.getSessionElapsedSeconds())
+        assertEquals(0, engine.getBonusMinutesToday())
+        assertEquals(0L, engine.getBonusSecondsConsumed())
+        assertFalse(engine.isPausedByParent())
+        assertEquals(SessionState.ACTIVE, engine.getCurrentState())
+        assertEquals(10 * 60L, engine.getRemainingSeconds())
+    }
 }
+
 

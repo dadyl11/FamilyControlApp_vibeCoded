@@ -52,6 +52,7 @@ data class SessionCheckpoint(
     val lastSavedTimestamp: Long = System.currentTimeMillis(),
     val appUsageToday: Map<String, Long> = emptyMap(),
     val bonusMinutesToday: Int = 0,
+    val bonusSecondsConsumed: Long = 0L,
     val isPausedByParent: Boolean = false
 )
 

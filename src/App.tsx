@@ -202,6 +202,28 @@ function formatMinutesHM(totalMinutes: number): string {
   return `${m}m`;
 }
 
+function getWarsawDayCode(epochMs: number): number {
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Warsaw',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  const parts = formatter.formatToParts(new Date(epochMs));
+  const y = Number(parts.find((p) => p.type === 'year')?.value || '0');
+  const m = Number(parts.find((p) => p.type === 'month')?.value || '0');
+  const d = Number(parts.find((p) => p.type === 'day')?.value || '0');
+  return y * 10000 + m * 100 + d;
+}
+
+function isWarsawWeekend(epochMs: number): boolean {
+  const weekday = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Europe/Warsaw',
+    weekday: 'short',
+  }).format(new Date(epochMs));
+  return weekday === 'Sat' || weekday === 'Sun';
+}
+
 function ExactTimeInput({
   totalMinutes,
   minMinutes,
@@ -359,6 +381,9 @@ export default function App() {
   const [consumedSecondsToday, setConsumedSecondsToday] = useState<number>(() => {
     if (typeof window !== 'undefined') {
       try {
+        const savedDay = Number(localStorage.getItem('family_control_day_code_v2') || '0');
+        const todayCode = getWarsawDayCode(Date.now());
+        if (savedDay && savedDay !== todayCode) return 0;
         const saved = localStorage.getItem('family_control_consumed_v2');
         if (saved) return Number(saved) || 0;
       } catch (e) {}
@@ -366,6 +391,19 @@ export default function App() {
     return 0;
   });
   const [currentSessionSeconds, setCurrentSessionSeconds] = useState<number>(0);
+  const [bonusSecondsConsumed, setBonusSecondsConsumed] = useState<number>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const savedDay = Number(localStorage.getItem('family_control_day_code_v2') || '0');
+        const todayCode = getWarsawDayCode(Date.now());
+        if (savedDay && savedDay !== todayCode) return 0;
+        const saved = localStorage.getItem('family_control_bonus_consumed_v2');
+        if (saved) return Number(saved) || 0;
+      } catch (e) {}
+    }
+    return 0;
+  });
+  const [currentWarsawDayCode, setCurrentWarsawDayCode] = useState<number>(() => getWarsawDayCode(Date.now()));
   const [monotonicUptimeSeconds, setMonotonicUptimeSeconds] = useState<number>(1240);
   const [lastCheckpointSeconds, setLastCheckpointSeconds] = useState<number>(0);
   const [sessionState, setSessionState] = useState<SessionState>('ACTIVE');
@@ -391,9 +429,13 @@ export default function App() {
     return INITIAL_TABLET_APPS;
   });
   const [activeApp, setActiveApp] = useState<AllowedApp | null>(null);
+  const prevActiveAppRef = useRef<AllowedApp | null>(null);
   const [appUsageToday, setAppUsageToday] = useState<Record<string, number>>(() => {
     if (typeof window !== 'undefined') {
       try {
+        const savedDay = Number(localStorage.getItem('family_control_day_code_v2') || '0');
+        const todayCode = getWarsawDayCode(Date.now());
+        if (savedDay && savedDay !== todayCode) return {};
         const saved = localStorage.getItem('family_control_usage_v2');
         if (saved) return JSON.parse(saved);
       } catch (e) {}
@@ -516,6 +558,38 @@ export default function App() {
     }
   }, [isTimerPausedByParent]);
 
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('family_control_bonus_consumed_v2', String(bonusSecondsConsumed));
+      } catch (e) {}
+    }
+  }, [bonusSecondsConsumed]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('family_control_day_code_v2', String(currentWarsawDayCode));
+      } catch (e) {}
+    }
+  }, [currentWarsawDayCode]);
+
+  // Zerowanie licznika pojedynczej sesji po wyjściu dziecka z gry na pulpit
+  useEffect(() => {
+    if (prevActiveAppRef.current !== null && activeApp === null) {
+      setCurrentSessionSeconds(0);
+    }
+    prevActiveAppRef.current = activeApp;
+  }, [activeApp]);
+
+  // Utrzymanie bonusSecondsConsumed w granicach przyznanej premii
+  useEffect(() => {
+    const maxBonusSec = (policy.bonusMinutesToday || 0) * 60;
+    if (bonusSecondsConsumed > maxBonusSec) {
+      setBonusSecondsConsumed(maxBonusSec);
+    }
+  }, [policy.bonusMinutesToday, bonusSecondsConsumed]);
+
   // --- WIDOK ZAKŁADEK GŁÓWNYCH ---
   const [mainView, setMainView] = useState<'simulator' | 'feasibility' | 'adr' | 'tests'>('simulator');
   const [recentsOverlayOpen, setRecentsOverlayOpen] = useState<boolean>(false);
@@ -542,18 +616,49 @@ export default function App() {
     ]);
   };
 
-  // Obliczenie limitu dla bieżącego dnia (w tym przyznane przez rodzica premie)
-  const todayLimitSeconds = (policy.dailyLimitMinutesWeekday + (policy.bonusMinutesToday || 0)) * 60;
-  const sessionLimitSeconds = (policy.sessionLimitMinutes + (policy.bonusMinutesToday || 0)) * 60;
+  // Obliczenie limitu dla bieżącego dnia w strefie Europe/Warsaw (premia omija limit jednej sesji)
+  const nowWarsawMs = Date.now() + wallClockShiftSeconds * 1000;
+  const isWeekendToday = isWarsawWeekend(nowWarsawMs);
+  const baseDailyLimitMinutes = isWeekendToday ? policy.dailyLimitMinutesWeekend : policy.dailyLimitMinutesWeekday;
+  const todayLimitSeconds = (baseDailyLimitMinutes + (policy.bonusMinutesToday || 0)) * 60;
+  const sessionLimitSeconds = policy.sessionLimitMinutes * 60;
+  const bonusTotalSeconds = (policy.bonusMinutesToday || 0) * 60;
   const remainingDaily = Math.max(0, todayLimitSeconds - consumedSecondsToday);
-  const remainingSession = Math.max(0, sessionLimitSeconds - currentSessionSeconds);
-  const remainingSeconds = Math.min(remainingDaily, remainingSession);
+  const remainingBaseSession = Math.max(0, sessionLimitSeconds - currentSessionSeconds);
+  const remainingBonus = Math.max(0, bonusTotalSeconds - bonusSecondsConsumed);
+  const remainingSeconds = Math.min(remainingDaily, remainingBaseSession + remainingBonus);
+
+  // Reset dobowy o północy czasu polskiego (Europe/Warsaw)
+  const performWarsawDayRollover = (nextDayCode: number) => {
+    setCurrentWarsawDayCode(nextDayCode);
+    setConsumedSecondsToday(0);
+    setCurrentSessionSeconds(0);
+    setBonusSecondsConsumed(0);
+    setAppUsageToday({});
+    setIsTimerPausedByParent(false);
+    setPolicy((prev) => ({ ...prev, bonusMinutesToday: 0 }));
+    if (sessionState === 'TIME_EXPIRED') {
+      setSessionState('ACTIVE');
+    }
+    addLog(
+      'DAY_ROLLOVER',
+      'Reset dobowy po północy czasu polskiego (Europe/Warsaw). Wyzerowano zużycie, sesję i premię.',
+      'info'
+    );
+  };
 
   // Główna pętla monotonicznego silnika czasu
   useEffect(() => {
     if (isSimulationPaused) return;
 
     const interval = setInterval(() => {
+      // Sprawdzenie zmiany dnia w strefie Europe/Warsaw (również na pulpicie, przy pauzie i blokadzie)
+      const realDayCode = getWarsawDayCode(Date.now());
+      if (realDayCode !== currentWarsawDayCode) {
+        performWarsawDayRollover(realDayCode);
+        return;
+      }
+
       // Obsługa blokady PIN
       setLockoutRemainingSeconds((prev) => (prev > 0 ? prev - 1 : 0));
 
@@ -570,14 +675,22 @@ export default function App() {
       if (isTimerCounting) {
         setConsumedSecondsToday((prev) => {
           const next = prev + speedMultiplier;
-          // Automatyczny zapis punktu kontrolnego co 30 sekund
           if (next - lastCheckpointSeconds >= 30) {
             setLastCheckpointSeconds(next);
           }
           return next;
         });
 
-        setCurrentSessionSeconds((prev) => prev + speedMultiplier);
+        const baseRemainingBefore = Math.max(0, sessionLimitSeconds - currentSessionSeconds);
+        const fromBase = Math.min(speedMultiplier, baseRemainingBefore);
+        const overflowToBonus = speedMultiplier - fromBase;
+
+        if (fromBase > 0) {
+          setCurrentSessionSeconds((prev) => prev + fromBase);
+        }
+        if (overflowToBonus > 0) {
+          setBonusSecondsConsumed((prev) => Math.min(bonusTotalSeconds, prev + overflowToBonus));
+        }
 
         // Zliczanie czasu spędzonego w aktualnie uruchomionej grze/aplikacji
         setAppUsageToday((prev) => ({
@@ -588,7 +701,18 @@ export default function App() {
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [isSimulationPaused, speedMultiplier, sessionState, lastCheckpointSeconds, activeApp, isTimerPausedByParent]);
+  }, [
+    isSimulationPaused,
+    speedMultiplier,
+    sessionState,
+    lastCheckpointSeconds,
+    activeApp,
+    isTimerPausedByParent,
+    currentWarsawDayCode,
+    sessionLimitSeconds,
+    currentSessionSeconds,
+    bonusTotalSeconds,
+  ]);
 
   // Ewaluacja stanów sesji (ACTIVE -> WARNING -> TIME_EXPIRED)
   useEffect(() => {
@@ -1062,6 +1186,76 @@ export default function App() {
                           </div>
                         </div>
 
+                        {/* Karta podsumowania dnia na górze panelu rodzica */}
+                        {(() => {
+                          const usagePct = todayLimitSeconds > 0 ? Math.min(100, (consumedSecondsToday / todayLimitSeconds) * 100) : 0;
+                          const consumedMin = Math.floor(consumedSecondsToday / 60);
+                          const consumedSecRem = consumedSecondsToday % 60;
+                          const statusLabel =
+                            remainingSeconds <= 0
+                              ? 'Limit wyczerpany'
+                              : isTimerPausedByParent
+                              ? 'Pauza (PIN)'
+                              : remainingSeconds <= policy.warningThresholdMinutes * 60
+                              ? 'Kończy się czas'
+                              : 'Dostępny czas';
+                          const statusClass =
+                            remainingSeconds <= 0
+                              ? 'text-rose-400'
+                              : isTimerPausedByParent
+                              ? 'text-amber-400'
+                              : remainingSeconds <= policy.warningThresholdMinutes * 60
+                              ? 'text-orange-400'
+                              : 'text-emerald-400';
+
+                          return (
+                            <div className="mt-3 p-4 bg-slate-950/90 border border-slate-700/70 rounded-xl">
+                              <div className="flex items-center justify-between text-xs mb-2.5">
+                                <span className="font-semibold text-slate-200">Podsumowanie dnia</span>
+                                <span className="text-slate-400">
+                                  {isWeekendToday ? 'Weekend' : 'Dzień powszedni'} · Reset 00:00 PL
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                                <div>
+                                  <div className="text-[11px] text-slate-400">Zużyto dziś</div>
+                                  <div className="text-xl font-bold font-mono tabular-nums text-sky-400">
+                                    {consumedMin} min {consumedSecRem.toString().padStart(2, '0')} s
+                                  </div>
+                                  <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden mt-2">
+                                    <div
+                                      className={`h-full rounded-full transition-all duration-300 ${
+                                        usagePct >= 100 ? 'bg-rose-400' : 'bg-sky-400'
+                                      }`}
+                                      style={{ width: `${usagePct}%` }}
+                                    />
+                                  </div>
+                                </div>
+                                <div className="sm:text-right">
+                                  <div className="text-[11px] text-slate-400">Pozostało dla dziecka</div>
+                                  <div className={`text-2xl font-bold font-mono tabular-nums ${statusClass}`}>
+                                    {formatTime(remainingSeconds)}
+                                  </div>
+                                  <div className={`text-[11px] font-medium ${statusClass}`}>{statusLabel}</div>
+                                </div>
+                              </div>
+                              <div className="mt-3 pt-2.5 border-t border-slate-800/80 text-[11px] text-slate-300 font-mono tabular-nums flex flex-wrap gap-x-2 gap-y-1">
+                                <span>Limit dzienny: {formatMinutesHM(Math.round(todayLimitSeconds / 60))}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>Zostało z dnia: {formatTime(remainingDaily)}</span>
+                                {(policy.bonusMinutesToday || 0) > 0 && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="text-emerald-300">
+                                      Premia poza sesją: {formatTime(remainingBonus)}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })()}
+
                         {/* Karta pauzy rodzicielskiej */}
                         <div className={`mt-3 p-3.5 rounded-xl border flex items-center justify-between transition-colors ${
                           isTimerPausedByParent
@@ -1147,12 +1341,13 @@ export default function App() {
                             <div className="flex items-center gap-2 text-emerald-300 font-semibold">
                               <PlusCircle className="w-4 h-4 text-emerald-400" />
                               <span>
-                                Przyznano dzisiaj premię: +{formatMinutesHM(policy.bonusMinutesToday)} (+{policy.bonusMinutesToday} min) do limitu dziennego
+                                Przyznano dzisiaj premię: +{formatMinutesHM(policy.bonusMinutesToday)} (+{policy.bonusMinutesToday} min) — omija limit sesji, wlicza się do dnia
                               </span>
                             </div>
                             <button
                               onClick={() => {
                                 setPolicy((prev) => ({ ...prev, bonusMinutesToday: 0 }));
+                                setBonusSecondsConsumed(0);
                                 addLog('BONUS_RESET', 'Zresetowano dodatkową premię minutową.', 'info');
                               }}
                               className="text-[11px] text-slate-400 hover:text-rose-300 underline"
@@ -2094,6 +2289,7 @@ export default function App() {
                   onClick={() => {
                     setConsumedSecondsToday(0);
                     setCurrentSessionSeconds(0);
+                    setBonusSecondsConsumed(0);
                     setSessionState('ACTIVE');
                     addLog('TIMER_RESET', 'Zresetowano czas sesji do zera dla celów demonstracyjnych.', 'info');
                   }}

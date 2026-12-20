@@ -84,6 +84,11 @@ class MainActivity : ComponentActivity() {
             val auditEvents by SessionManager.repository.auditEventsFlow.collectAsState()
             val currentEngineState by SessionManager.currentState.collectAsState()
             val remainingSec by SessionManager.remainingSeconds.collectAsState()
+            val consumedTodaySec by SessionManager.consumedSecondsToday.collectAsState()
+            val remainingBonusSec by SessionManager.remainingBonusSeconds.collectAsState()
+            val remainingDailySec by SessionManager.remainingDailySeconds.collectAsState()
+            val dailyLimitTodaySec by SessionManager.dailyLimitSecondsToday.collectAsState()
+            val isWeekendToday by SessionManager.isWeekendToday.collectAsState()
             val appUsageToday by SessionManager.appUsageToday.collectAsState()
             val isPausedByParent by SessionManager.isPausedByParent.collectAsState()
 
@@ -155,7 +160,12 @@ class MainActivity : ComponentActivity() {
                             policy = policy,
                             allowedApps = allowedApps,
                             auditEvents = auditEvents,
-                            consumedSecondsToday = SessionManager.getConsumedSecondsToday(),
+                            consumedSecondsToday = consumedTodaySec,
+                            remainingSecondsForChild = remainingSec,
+                            remainingDailySeconds = remainingDailySec,
+                            dailyLimitSecondsToday = dailyLimitTodaySec,
+                            remainingBonusSeconds = remainingBonusSec,
+                            isWeekendToday = isWeekendToday,
                             appUsageToday = appUsageToday,
                             initialTab = parentInitialTab,
                             isDefaultLauncher = isDefaultHome,
@@ -276,7 +286,9 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         SessionManager.isActivityResumed = true
-        // Dziecko wróciło do pulpitu launchera Family Control
+        // Sprawdź reset dobowy o północy czasu polskiego (Europe/Warsaw)
+        SessionManager.checkDayRollover()
+        // Dziecko wróciło do pulpitu launchera Family Control (resetuje również licznik pojedynczej sesji)
         SessionManager.setActiveAppPackage(null)
 
         // Jeśli czas wygasł, wymuś podtrzymanie ekranu w celu zaprezentowania blokady

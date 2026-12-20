@@ -59,7 +59,7 @@ class InMemoryLocalRepository : LocalRepository {
     override val policyFlow: StateFlow<ChildPolicy> = _policyFlow.asStateFlow()
 
     private fun currentDayCode(): Long {
-        val cal = java.util.Calendar.getInstance()
+        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Warsaw"))
         val year = cal.get(java.util.Calendar.YEAR)
         val month = cal.get(java.util.Calendar.MONTH) + 1
         val day = cal.get(java.util.Calendar.DAY_OF_MONTH)
@@ -148,6 +148,7 @@ class InMemoryLocalRepository : LocalRepository {
                 val tamperSuspected = obj.optBoolean("isTamperSuspected", false)
                 val savedTs = obj.optLong("lastSavedTimestamp", System.currentTimeMillis())
                 val bonusMins = obj.optInt("bonusMinutesToday", 0)
+                val bonusConsumedSec = obj.optLong("bonusSecondsConsumed", 0L)
                 val pausedByParent = obj.optBoolean("isPausedByParent", false)
 
                 val usageMap = mutableMapOf<String, Long>()
@@ -181,6 +182,7 @@ class InMemoryLocalRepository : LocalRepository {
                     lastSavedTimestamp = savedTs,
                     appUsageToday = usageMap,
                     bonusMinutesToday = bonusMins,
+                    bonusSecondsConsumed = bonusConsumedSec,
                     isPausedByParent = pausedByParent
                 )
                 _checkpointFlow.value = checkpoint
@@ -275,6 +277,7 @@ class InMemoryLocalRepository : LocalRepository {
                 put("isTamperSuspected", checkpoint.isTamperSuspected)
                 put("lastSavedTimestamp", checkpoint.lastSavedTimestamp)
                 put("bonusMinutesToday", checkpoint.bonusMinutesToday)
+                put("bonusSecondsConsumed", checkpoint.bonusSecondsConsumed)
                 put("isPausedByParent", checkpoint.isPausedByParent)
                 put("appUsageToday", usageObj)
             }

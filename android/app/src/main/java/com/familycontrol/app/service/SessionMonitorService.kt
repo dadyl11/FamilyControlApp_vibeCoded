@@ -163,6 +163,12 @@ class SessionMonitorService : Service(), TextToSpeech.OnInitListener {
             while (isActive) {
                 delay(1000L)
 
+                val didRollover = SessionManager.checkDayRollover()
+                if (didRollover) {
+                    hasTriggeredLockoutAlert = false
+                    hasTriggeredThreeMinuteWarning = false
+                }
+
                 val isScreenInteractive = powerManager.isInteractive
                 val currentState = SessionManager.currentState.value
 
@@ -193,6 +199,10 @@ class SessionMonitorService : Service(), TextToSpeech.OnInitListener {
                 } else if (currentState == SessionState.TIME_EXPIRED) {
                     // Jeśli limit został wyczerpany, pilnuj aby dziecko nie grało dalej
                     enforceTimeExpiredLockout()
+                } else if (didRollover) {
+                    val notification = buildTimerNotification(SessionManager.remainingSeconds.value, false)
+                    val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                    notificationManager.notify(NOTIFICATION_ID, notification)
                 }
             }
         }

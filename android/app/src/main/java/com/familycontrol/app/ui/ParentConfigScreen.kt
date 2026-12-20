@@ -30,6 +30,11 @@ fun ParentConfigScreen(
     allowedApps: List<AllowedApp>,
     auditEvents: List<AuditEvent>,
     consumedSecondsToday: Long,
+    remainingSecondsForChild: Long = 0L,
+    remainingDailySeconds: Long = 0L,
+    dailyLimitSecondsToday: Long = 0L,
+    remainingBonusSeconds: Long = 0L,
+    isWeekendToday: Boolean = false,
     appUsageToday: Map<String, Long> = emptyMap(),
     initialTab: Int = 0,
     isDefaultLauncher: Boolean = true,
@@ -160,42 +165,137 @@ fun ParentConfigScreen(
                 ) {
                     LazyColumn(modifier = Modifier.padding(16.dp)) {
                         item {
+                            val bonusMins = policy.bonusMinutesToday
                             val totalMins = consumedSecondsToday / 60
                             val totalSecRem = consumedSecondsToday % 60
-                            Text(
-                                text = "Dzisiejsze zużycie czasu: ${totalMins} min ${totalSecRem} s",
-                                color = Color(0xFF38BDF8),
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            val effectiveDailyLimitSec = if (dailyLimitSecondsToday > 0L) dailyLimitSecondsToday else {
+                                ((if (isWeekendToday) policy.dailyLimitMinutesWeekend else policy.dailyLimitMinutesWeekday) + bonusMins) * 60L
+                            }
+                            val usageProgress = if (effectiveDailyLimitSec > 0L) {
+                                (consumedSecondsToday.toFloat() / effectiveDailyLimitSec.toFloat()).coerceIn(0f, 1f)
+                            } else 0f
 
-                            // Informacja o przyznanej dzisiaj premii
-                            val bonusMins = policy.bonusMinutesToday
-                            if (bonusMins > 0) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = Color(0xFF065F46).copy(alpha = 0.5f),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.4f)),
-                                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
-                                ) {
+                            val childMins = remainingSecondsForChild / 60
+                            val childSecRem = remainingSecondsForChild % 60
+                            val childTimeFormatted = String.format("%02d:%02d", childMins, childSecRem)
+
+                            val dailyRemMins = remainingDailySeconds / 60
+                            val dailyRemSec = remainingDailySeconds % 60
+                            val dailyRemFormatted = String.format("%02d:%02d", dailyRemMins, dailyRemSec)
+
+                            val bonusRemMins = remainingBonusSeconds / 60
+                            val bonusRemSec = remainingBonusSeconds % 60
+                            val bonusRemFormatted = String.format("%02d:%02d", bonusRemMins, bonusRemSec)
+
+                            val statusColor = when {
+                                remainingSecondsForChild <= 0L -> Color(0xFFF87171)
+                                isPausedByParent -> Color(0xFFFBBF24)
+                                remainingSecondsForChild <= policy.warningThresholdMinutes * 60L -> Color(0xFFFB923C)
+                                else -> Color(0xFF34D399)
+                            }
+                            val statusLabel = when {
+                                remainingSecondsForChild <= 0L -> "Limit wyczerpany"
+                                isPausedByParent -> "Pauza (PIN)"
+                                remainingSecondsForChild <= policy.warningThresholdMinutes * 60L -> "Kończy się czas"
+                                else -> "Dostępny czas"
+                            }
+
+                            // Karta podsumowania czasu na górze zakładki Limity
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = Color(0xFF0F172A),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF334155)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(14.dp)) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.AddCircle,
-                                            contentDescription = null,
-                                            tint = Color(0xFF34D399),
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = "Przyznano dzisiaj premię: +${formatMinutesAsHoursMinutes(bonusMins)} (+$bonusMins min) do limitu dziennego",
-                                            color = Color(0xFF6EE7B7),
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold
+                                            text = "Podsumowanie dnia",
+                                            color = Color(0xFFE2E8F0),
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = (if (isWeekendToday) "Weekend" else "Dzień powszedni") + " · Reset 00:00 PL",
+                                            color = Color(0xFF94A3B8),
+                                            fontSize = 11.sp
                                         )
                                     }
+
+                                    Spacer(modifier = Modifier.height(10.dp))
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Zużyto dziś",
+                                                color = Color(0xFF94A3B8),
+                                                fontSize = 11.sp
+                                            )
+                                            Text(
+                                                text = "${totalMins} min ${String.format("%02d", totalSecRem)} s",
+                                                color = Color(0xFF38BDF8),
+                                                fontSize = 20.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            LinearProgressIndicator(
+                                                progress = { usageProgress },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(6.dp)
+                                                    .clip(RoundedCornerShape(3.dp)),
+                                                color = if (usageProgress >= 1f) Color(0xFFF87171) else Color(0xFF38BDF8),
+                                                trackColor = Color(0xFF1E293B)
+                                            )
+                                        }
+
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            horizontalAlignment = Alignment.End
+                                        ) {
+                                            Text(
+                                                text = "Pozostało dla dziecka",
+                                                color = Color(0xFF94A3B8),
+                                                fontSize = 11.sp
+                                            )
+                                            Text(
+                                                text = childTimeFormatted,
+                                                color = statusColor,
+                                                fontSize = 24.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = statusLabel,
+                                                color = statusColor,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
+                                    }
+
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(vertical = 10.dp),
+                                        color = Color(0xFF1E293B)
+                                    )
+
+                                    Text(
+                                        text = buildString {
+                                            append("Limit dzienny: ${formatMinutesAsHoursMinutes((effectiveDailyLimitSec / 60L).toInt())}")
+                                            append(" · Zostało z dnia: $dailyRemFormatted")
+                                            if (bonusMins > 0) {
+                                                append(" · Premia poza sesją: $bonusRemFormatted")
+                                            }
+                                        },
+                                        color = Color(0xFFCBD5E1),
+                                        fontSize = 11.sp
+                                    )
                                 }
                             }
 
@@ -209,7 +309,7 @@ fun ParentConfigScreen(
                                     text = "Najwięcej czasu dziś: " + topUsed.joinToString(", ") { "${it.first} (${it.second / 60}m)" },
                                     color = Color(0xFF94A3B8),
                                     fontSize = 11.sp,
-                                    modifier = Modifier.padding(top = 4.dp)
+                                    modifier = Modifier.padding(top = 8.dp)
                                 )
                             }
 
@@ -261,7 +361,7 @@ fun ParentConfigScreen(
                             Spacer(modifier = Modifier.height(14.dp))
 
                             Text("Premia czasowa i szybkie przedłużenie:", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                            Text("Dodaj/odejmij szybkimi przyciskami lub wpisz dokładną liczbę godzin i minut.", color = Color(0xFF94A3B8), fontSize = 11.sp)
+                            Text("Premia omija limit jednej sesji i wlicza się do łącznego limitu dziennego.", color = Color(0xFF94A3B8), fontSize = 11.sp)
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.padding(top = 8.dp)
